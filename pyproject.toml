@@ -23,6 +23,8 @@ dependencies = [
     "anthropic>=2.14.0",
     "pgvector>=0.3",
     "fastapi>=0.115",
+    # Imported by `filinglens api serve` and the Docker entry point; declared, not left to mcp's deps.
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]

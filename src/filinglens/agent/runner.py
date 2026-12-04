@@ -258,16 +258,3 @@ async def run_scenario(
         run.status = "unsupported_citation"
         run.error = f"cited chunk ids never returned by a tool in this run: {unsupported[:20]}"
     return run
-
-
-async def run_risk_profile(
-    ticker: str,
-    *,
-    settings: Settings,
-    project_root: Path,
-    query_fn: QueryFn = query,
-) -> AgentRunResult:
-    """Scenario (a)."""
-    return await run_scenario(
-        RISK_PROFILE, ticker, settings=settings, project_root=project_root, query_fn=query_fn
-    )

@@ -416,6 +416,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -454,6 +455,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = ">=3" },
     { name = "sqlalchemy", specifier = ">=2.0.30" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["embeddings", "localdb"]
 

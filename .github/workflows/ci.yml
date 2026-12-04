@@ -35,7 +35,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
-      - run: uv run pytest  # unit + DB (migrations 0001-0004 against pgvector); live tests skipped
+      - run: uv run pytest  # unit + DB (migrations 0001-0006 against pgvector); live tests skipped
 
   smoke-eval:
     needs: test

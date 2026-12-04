@@ -3,6 +3,7 @@ to end with fakes for every LLM call (no network, no cost)."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import date
 from pathlib import Path
@@ -320,7 +321,7 @@ def test_label_financials_cli(tmp_path: Path) -> None:
     from filinglens.cli import main
 
     runner = CliRunner()
-    with runner.isolated_filesystem(temp_dir=tmp_path):  # cwd-relative evals/golden, like real use
+    with contextlib.chdir(tmp_path):  # cwd-relative evals/golden, like real use
         row = dict(
             ticker="EXMP",
             metric="revenue",
