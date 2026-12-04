@@ -170,12 +170,27 @@ def create_app(
     *,
     demo_mode: bool = False,
     rate_limit_per_minute: int | None = None,
+    client_ip_header: str | None = None,
 ) -> FastAPI:
     """`demo_mode`: the public read-only demo (no writes, GET-only CORS, rate limit 120/min
-    per client IP unless `rate_limit_per_minute` says otherwise)."""
+    per client IP unless `rate_limit_per_minute` says otherwise).
+
+    `client_ip_header`: a header that the hosting edge *overwrites* with the visitor's IP
+    (Render: `CF-Connecting-IP`), used as the rate-limit key. Without it, the key is the TCP
+    peer. `X-Forwarded-For` is never used: Render appends to it, so its leftmost entries are
+    whatever the visitor sent."""
     app = FastAPI(title="FilingLens API", version="0.1.0")
     app.state.backend = backend
     app.state.demo_mode = demo_mode
+
+    def client_key(request: Request) -> str:
+        if client_ip_header:
+            value = request.headers.get(client_ip_header, "").strip()
+            if value:
+                return value
+        # Missing header (e.g. Render's own health checks): the peer, i.e. the proxy. A shared
+        # bucket, but nothing a visitor can forge.
+        return request.client.host if request.client else "unknown"
 
     per_minute = rate_limit_per_minute or (DEMO_RATE_LIMIT_PER_MINUTE if demo_mode else None)
     if per_minute:
@@ -187,10 +202,10 @@ def create_app(
         async def rate_limit(
             request: Request, call_next: Callable[[Request], Awaitable[Response]]
         ) -> Response:
-            if request.method == "OPTIONS":  # CORS preflight
+            # CORS preflights and the liveness probe do no work and are not counted.
+            if request.method == "OPTIONS" or request.url.path == "/health":
                 return await call_next(request)
-            # Behind a proxy (Render), uvicorn's --proxy-headers puts the visitor's IP here.
-            retry_after = limiter.check(request.client.host if request.client else "unknown")
+            retry_after = limiter.check(client_key(request))
             if retry_after is not None:
                 return JSONResponse(
                     {"detail": "rate limit exceeded, try again shortly"},
@@ -210,6 +225,12 @@ def create_app(
         if b.engine is None:
             raise HTTPException(status_code=503, detail="the database is not configured (DATABASE_URL)")
         return b.engine
+
+    @app.get("/health")
+    def liveness() -> dict[str, Any]:
+        """For the host's health checks and the web app's wake-up ping: touches neither the
+        database (Neon would wake up) nor SEC, so it answers as soon as the process is up."""
+        return {"ok": True, "demo": demo_mode}
 
     @app.get("/api/health")
     def health(b: BackendDep) -> dict[str, Any]:
@@ -505,6 +526,7 @@ def default_app() -> FastAPI:
         settings.api_cors_origins,
         demo_mode=settings.demo_mode,
         rate_limit_per_minute=settings.rate_limit_per_minute,
+        client_ip_header=settings.client_ip_header,
     )
 
 

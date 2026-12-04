@@ -30,8 +30,24 @@ export class ApiError extends Error {
   }
 }
 
+// A free API instance sleeps when idle and takes up to about a minute to start, so wait well
+// past that before giving up (Vercel's function limit on Hobby is 300 s).
+export const API_TIMEOUT_MS = 90_000;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store", ...init });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      ...init,
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") {
+      throw new ApiError(504, `the API did not answer within ${API_TIMEOUT_MS / 1000} s`);
+    }
+    throw e;
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {

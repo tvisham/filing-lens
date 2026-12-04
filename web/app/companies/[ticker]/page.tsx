@@ -66,6 +66,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
             CIK {company.cik} · {company.sic_description ?? "SIC n/a"} · fiscal year ends {company.fiscal_year_end ?? "n/a"}
             {company.predecessor_ciks.length > 0 && <> · includes predecessor CIK {company.predecessor_ciks.join(", ")}</>}
           </p>
+          {data.as_of && (
+            <p className="muted small" style={{ margin: "4px 0 0" }}>
+              Data as of {new Date(data.as_of).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}{" "}
+              (a stored snapshot; SEC is not queried live in the demo).
+            </p>
+          )}
         </div>
         <a href={edgarCompanyUrl(company.cik)} target="_blank" rel="noreferrer" className="small">
           Filings on EDGAR

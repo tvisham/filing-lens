@@ -128,9 +128,15 @@ def _ctx_factory(tmp_path: Path) -> Callable[[], tools.ToolContext]:
     return ctx
 
 
-def _app(tmp_path: Path, *, demo_mode: bool = True, per_minute: int | None = None) -> TestClient:
+def _app(
+    tmp_path: Path, *, demo_mode: bool = True, per_minute: int | None = None, ip_header: str | None = None
+) -> TestClient:
     backend = Backend(_ctx_factory(tmp_path), None, api_token="s3cret", reports_dir=tmp_path)
-    return TestClient(create_app(backend, [WEB], demo_mode=demo_mode, rate_limit_per_minute=per_minute))
+    return TestClient(
+        create_app(
+            backend, [WEB], demo_mode=demo_mode, rate_limit_per_minute=per_minute, client_ip_header=ip_header
+        )
+    )
 
 
 @pytest.fixture()
@@ -240,3 +246,41 @@ def test_limiter_forgets_stale_clients(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_limiter_rejects_a_zero_limit() -> None:
     with pytest.raises(ValueError):
         RateLimiter(0)
+
+
+# -- liveness and the rate-limit key behind a proxy ---------------------------------------
+
+
+def test_liveness_needs_no_backend_and_is_never_rate_limited() -> None:
+    def no_backend() -> tools.ToolContext:
+        raise AssertionError("/health must not build the tool context (SEC client, database)")
+
+    api = TestClient(create_app(Backend(no_backend, None), demo_mode=True, rate_limit_per_minute=1))
+    assert [api.get("/health").json() for _ in range(5)] == [{"ok": True, "demo": True}] * 5
+
+
+def test_forwarded_for_never_buys_a_new_bucket(tmp_path: Path) -> None:
+    """Render appends to X-Forwarded-For, so its leftmost entries are visitor-controlled."""
+    api = _app(tmp_path, per_minute=2, ip_header="CF-Connecting-IP")
+    codes = [
+        api.get("/api/companies", headers={"X-Forwarded-For": f"203.0.113.{i}"}).status_code for i in range(3)
+    ]
+    assert codes == [200, 200, 429]
+
+
+def test_edge_header_is_the_key_when_configured(tmp_path: Path) -> None:
+    api = _app(tmp_path, per_minute=2, ip_header="CF-Connecting-IP")
+    a, b = {"CF-Connecting-IP": "198.51.100.1"}, {"CF-Connecting-IP": "198.51.100.2"}
+    assert [api.get("/api/companies", headers=a).status_code for _ in range(3)] == [200, 200, 429]
+    assert api.get("/api/companies", headers=b).status_code == 200  # another visitor, own bucket
+    # Requests without the header (e.g. Render's health checks) share the peer's bucket.
+    assert [api.get("/api/companies").status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_edge_header_is_ignored_unless_configured(tmp_path: Path) -> None:
+    api = _app(tmp_path, per_minute=2)
+    codes = [
+        api.get("/api/companies", headers={"CF-Connecting-IP": f"198.51.100.{i}"}).status_code
+        for i in range(3)
+    ]
+    assert codes == [200, 200, 429]  # keyed by the TCP peer

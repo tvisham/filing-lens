@@ -1,0 +1,28 @@
+# Render Blueprint for the public read-only demo API (free plan). Setup and the free-tier limits:
+# docs/deploy-free.md. Secrets are never written here: `sync: false` makes Render ask for them
+# in the dashboard when the Blueprint is first applied.
+services:
+  - type: web
+    name: filinglens-api
+    runtime: docker
+    plan: free # 0.1 CPU, 512 MB RAM; sleeps after 15 min without traffic
+    region: ohio # next to Neon's AWS us-east-2; can't be changed after creation
+    dockerfilePath: ./Dockerfile # default build: no torch (the API never loads the embedder)
+    healthCheckPath: /health # no database or SEC access
+    autoDeployTrigger: checksPass # redeploy on push to the branch only after CI passes
+    buildFilter:
+      ignoredPaths: # these don't go into the API image
+        - web/**
+        - docs/**
+        - "**/*.md"
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: CLIENT_IP_HEADER # rate-limit key, written by Render's edge (see docs/deploy-free.md)
+        value: CF-Connecting-IP
+      - key: DATABASE_URL # Neon *direct* connection string (not the -pooler host)
+        sync: false
+      - key: SEC_USER_AGENT # required at startup; the demo serves snapshots and never calls SEC
+        sync: false
+      - key: API_CORS_ORIGINS # JSON list with the Vercel production URL
+        sync: false

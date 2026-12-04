@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     # Requests per minute per client IP. Unset: no limit, except 120 in demo mode.
     rate_limit_per_minute: int | None = Field(None, ge=1)
+    # Rate-limit key: a header the hosting edge overwrites with the visitor's IP (Render:
+    # "CF-Connecting-IP"). Unset: the TCP peer. Never X-Forwarded-For (client-appendable).
+    client_ip_header: str | None = None
 
     # Stock prices (free key from https://www.alphavantage.co/support/#api-key).
     alphavantage_api_key: str | None = None

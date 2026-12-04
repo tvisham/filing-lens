@@ -26,5 +26,8 @@ USER app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 CACHE_DIR=/tmp/sec-cache
 EXPOSE 8000 8765
 # Configuration comes from the environment (SEC_USER_AGENT, DATABASE_URL, ANTHROPIC_API_KEY,
-# API_TOKEN, API_CORS_ORIGINS); nothing secret is baked into the image.
-ENTRYPOINT ["/bin/sh", "-c", "if [ \"$1\" = mcp ]; then exec filinglens-mcp --http --host 0.0.0.0 --port 8765; else exec uvicorn filinglens.api.app:app --host 0.0.0.0 --port 8000; fi", "--"]
+# API_TOKEN, API_CORS_ORIGINS, DEMO_MODE, CLIENT_IP_HEADER); nothing secret is baked in.
+# The API listens on $PORT (Render sets it; 8000 otherwise), one process (the rate limiter
+# is in-memory). --no-proxy-headers: X-Forwarded-For is not trusted for the client address;
+# the rate limiter reads CLIENT_IP_HEADER instead (see docs/deploy-free.md).
+ENTRYPOINT ["/bin/sh", "-c", "if [ \"$1\" = mcp ]; then exec filinglens-mcp --http --host 0.0.0.0 --port 8765; else exec uvicorn filinglens.api.app:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers; fi", "--"]
