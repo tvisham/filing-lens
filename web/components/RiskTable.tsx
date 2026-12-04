@@ -94,7 +94,7 @@ export function RiskTable({ factors }: { factors: RiskFactorOut[] }) {
           </thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={f.factor_id}>
+              <tr key={f.factor_id} id={`factor-${f.factor_id}`}>
                 <td>
                   {f.heading ?? <span className="muted">(untitled section)</span>}
                   {f.section_heading && <div className="small muted">{f.section_heading}</div>}

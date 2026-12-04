@@ -398,6 +398,36 @@ def test_demo_serves_stored_company_snapshots(migrated: str) -> None:
     assert {k: v for k, v in got.items() if k != "as_of"} == {k: v for k, v in body.items() if k != "as_of"}
     assert api.get("/api/companies/OLD").status_code == 404  # not in the demo data; no SEC fallback
 
+    change = {  # a changed pair's sentence diff, stored next to its company page
+        "ticker": "EXMP",
+        "from_year": 2024,
+        "to_year": 2025,
+        "prior": body["changes"]["changes"][1]["prior"],
+        "latest": body["changes"]["changes"][1]["latest"],
+        "change_kind": "figures_only",
+        "sentences_added": 0,
+        "sentences_removed": 0,
+        "sentences_edited": 1,
+        "sentences_unchanged": 0,
+        "segments": [
+            {"op": "removed", "text": "In 2024.", "edited": True, "words": None},
+            {
+                "op": "added",
+                "text": "In 2025.",
+                "edited": True,
+                "words": [
+                    {"op": "same", "text": "In"},
+                    {"op": "removed", "text": "2024."},
+                    {"op": "added", "text": "2025."},
+                ],
+            },
+        ],
+    }
+    factor_id = change["latest"]["factor_id"]
+    store_snapshots(engine, {"/api/companies/EXMP": body, f"/api/companies/EXMP/changes/{factor_id}": change})
+    assert api.get(f"/api/companies/exmp/changes/{factor_id}").json() == change  # no as_of on this model
+    assert api.get("/api/companies/EXMP/changes/999999").status_code == 404
+
     with engine.begin() as conn:  # a snapshot stored before an API schema change
         conn.execute(text("UPDATE api_snapshots SET body = body - 'financials'"))
     assert api.get("/api/companies/EXMP").status_code == 503

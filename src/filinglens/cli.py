@@ -884,7 +884,7 @@ def _snapshot_local() -> int:
 @demo.command("snapshot")
 def demo_snapshot() -> None:
     """Store every company page's API response in api_snapshots (reads SEC through the cache)."""
-    click.echo(f"stored {_snapshot_local()} company snapshots")
+    click.echo(f"stored {_snapshot_local()} snapshots (company pages and changed-factor diffs)")
 
 
 @demo.command("seed")
@@ -927,7 +927,7 @@ def demo_seed(target_url: str | None, skip_snapshot: bool, yes: bool) -> None:
         if skip_snapshot:
             click.echo("2/6 snapshots: skipped (--skip-snapshot)")
         else:
-            click.echo(f"2/6 stored {_snapshot_local()} company snapshots")
+            click.echo(f"2/6 stored {_snapshot_local()} snapshots (company pages and changed-factor diffs)")
         dd.dump(source_url, dd.DUMP_FILE)
         click.echo(f"3/6 dumped to {dd.DUMP_FILE} ({dd.DUMP_FILE.stat().st_size / 1e6:.1f} MB)")
 

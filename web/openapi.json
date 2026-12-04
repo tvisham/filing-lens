@@ -108,6 +108,56 @@
         }
       }
     },
+    "/api/companies/{ticker}/changes/{factor_id}": {
+      "get": {
+        "summary": "Risk Change",
+        "description": "One changed risk factor, sentence by sentence; `factor_id` is its latest-year id.",
+        "operationId": "risk_change_api_companies__ticker__changes__factor_id__get",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9.\\-]{0,9}$",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "factor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Factor Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskChangeDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chunks/{chunk_id}": {
       "get": {
         "summary": "Chunk",
@@ -390,6 +440,111 @@
   },
   "components": {
     "schemas": {
+      "AtAGlance": {
+        "properties": {
+          "fiscal_year": {
+            "type": "integer",
+            "title": "Fiscal Year"
+          },
+          "factor_count": {
+            "type": "integer",
+            "title": "Factor Count"
+          },
+          "classified_count": {
+            "type": "integer",
+            "title": "Classified Count"
+          },
+          "classifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier",
+            "description": "model of the stored classifications, e.g. local-zero-shot"
+          },
+          "top_categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryCount"
+            },
+            "type": "array",
+            "title": "Top Categories"
+          },
+          "from_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Year"
+          },
+          "to_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Year"
+          },
+          "change_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Change Counts",
+            "description": "new / removed / changed / unchanged"
+          },
+          "longest": {
+            "items": {
+              "$ref": "#/components/schemas/LongestFactor"
+            },
+            "type": "array",
+            "title": "Longest",
+            "description": "most words first; ties in filing order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fiscal_year",
+          "factor_count",
+          "classified_count",
+          "classifier",
+          "top_categories",
+          "from_year",
+          "to_year",
+          "change_counts",
+          "longest"
+        ],
+        "title": "AtAGlance",
+        "description": "Computed from the database (no model): see `filinglens.risk.glance`."
+      },
+      "CategoryCount": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "count"
+        ],
+        "title": "CategoryCount"
+      },
       "ChunkDetail": {
         "properties": {
           "chunk_id": {
@@ -445,6 +600,16 @@
         "properties": {
           "company": {
             "$ref": "#/components/schemas/CompanyInfo"
+          },
+          "glance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtAGlance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "filings": {
             "$ref": "#/components/schemas/FilingIndex"
@@ -1174,6 +1339,36 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "LongestFactor": {
+        "properties": {
+          "factor_id": {
+            "type": "integer",
+            "title": "Factor Id"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "words": {
+            "type": "integer",
+            "title": "Words"
+          }
+        },
+        "type": "object",
+        "required": [
+          "factor_id",
+          "heading",
+          "words"
+        ],
+        "title": "LongestFactor"
+      },
       "MetricPoint": {
         "properties": {
           "metric": {
@@ -1788,6 +1983,57 @@
             ],
             "title": "Text Similarity",
             "description": "1.0 = identical wording"
+          },
+          "change_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "identical",
+                  "figures_only",
+                  "edits_only",
+                  "substantive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Kind",
+            "description": "Changed pairs only: figures_only = only numbers or dates differ; edits_only = every change edits a sentence that was already there; substantive = sentences added or removed"
+          },
+          "sentences_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentences Added"
+          },
+          "sentences_removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentences Removed"
+          },
+          "sentences_edited": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentences Edited"
           }
         },
         "type": "object",
@@ -1799,6 +2045,77 @@
           "text_similarity"
         ],
         "title": "RiskChange"
+      },
+      "RiskChangeDetail": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "from_year": {
+            "type": "integer",
+            "title": "From Year"
+          },
+          "to_year": {
+            "type": "integer",
+            "title": "To Year"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/FactorRef"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/FactorRef"
+          },
+          "change_kind": {
+            "type": "string",
+            "enum": [
+              "identical",
+              "figures_only",
+              "edits_only",
+              "substantive"
+            ],
+            "title": "Change Kind"
+          },
+          "sentences_added": {
+            "type": "integer",
+            "title": "Sentences Added"
+          },
+          "sentences_removed": {
+            "type": "integer",
+            "title": "Sentences Removed"
+          },
+          "sentences_edited": {
+            "type": "integer",
+            "title": "Sentences Edited"
+          },
+          "sentences_unchanged": {
+            "type": "integer",
+            "title": "Sentences Unchanged"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SentenceSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "from_year",
+          "to_year",
+          "prior",
+          "latest",
+          "change_kind",
+          "sentences_added",
+          "sentences_removed",
+          "sentences_edited",
+          "sentences_unchanged",
+          "segments"
+        ],
+        "title": "RiskChangeDetail",
+        "description": "One changed risk factor, sentence by sentence (prior 10-K vs latest)."
       },
       "RiskChangesResult": {
         "properties": {
@@ -2055,6 +2372,50 @@
         ],
         "title": "RiskFactorsResult"
       },
+      "SentenceSegment": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "same",
+              "removed",
+              "added"
+            ],
+            "title": "Op"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "edited": {
+            "type": "boolean",
+            "title": "Edited",
+            "description": "half of an edit: a removed sentence followed by its new version",
+            "default": false
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WordSpan"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words",
+            "description": "new half of an edit: the word-level changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "text"
+        ],
+        "title": "SentenceSegment"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -2094,6 +2455,29 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WordSpan": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "same",
+              "removed",
+              "added"
+            ],
+            "title": "Op"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "text"
+        ],
+        "title": "WordSpan"
       }
     }
   }

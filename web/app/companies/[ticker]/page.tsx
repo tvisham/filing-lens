@@ -1,15 +1,18 @@
 import Link from "next/link";
+import { AtAGlance } from "@/components/AtAGlance";
 import { CadenceTimeline } from "@/components/CadenceTimeline";
 import { PriceLine } from "@/components/PriceLine";
 import { QuarterBars } from "@/components/QuarterBars";
 import { Categories, Citations, RiskTable } from "@/components/RiskTable";
+import { SentenceDiff } from "@/components/SentenceDiff";
 import { ErrorBanner } from "@/components/Status";
 import { api, ApiError, type CompanyDetail, type RiskChange } from "@/lib/api";
+import { byChangeKind, CHANGE_KIND_HELP, CHANGE_KIND_LABELS, changeCountsLine, sentenceDelta } from "@/lib/changes";
 import { edgarCompanyUrl, marketCapLabel, shortDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-function ChangeGroup({ title, items }: { title: string; items: RiskChange[] }) {
+function ChangeGroup({ title, items, ticker }: { title: string; items: RiskChange[]; ticker: string }) {
   if (items.length === 0) return null;
   return (
     <div style={{ marginBottom: 16 }}>
@@ -22,10 +25,19 @@ function ChangeGroup({ title, items }: { title: string; items: RiskChange[] }) {
           return (
             <li key={`${c.status}-${f?.factor_id ?? i}`} style={{ marginBottom: 6 }}>
               {f?.heading ?? "(untitled)"} {f && <Categories values={f.categories} />}
-              {c.text_similarity !== null && c.text_similarity !== undefined && (
-                <span className="small muted"> · wording {Math.round(c.text_similarity * 100)}% the same</span>
+              {c.change_kind && (
+                <span className={`kind-tag ${c.change_kind}`} title={CHANGE_KIND_HELP[c.change_kind]}>
+                  {CHANGE_KIND_LABELS[c.change_kind]}
+                </span>
+              )}
+              {c.change_kind && c.change_kind !== "identical" && (
+                <span className="small muted"> {sentenceDelta(c)}</span>
               )}{" "}
               {f && <Citations ids={f.cited_chunk_ids} />}
+              {/* Older demo snapshots have no change_kind and no stored diffs: no button then. */}
+              {c.status === "changed" && c.latest && c.prior && c.change_kind && c.change_kind !== "identical" && (
+                <SentenceDiff ticker={ticker} factorId={c.latest.factor_id} />
+              )}
             </li>
           );
         })}
@@ -77,6 +89,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
           Filings on EDGAR
         </a>
       </div>
+
+      {data.glance && (
+        <div style={{ marginTop: 16 }}>
+          <AtAGlance glance={data.glance} />
+        </div>
+      )}
 
       <section className="card" style={{ marginTop: 16 }}>
         <h2>Filing cadence</h2>
@@ -152,20 +170,20 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
         {risks.status === "available" ? <RiskTable factors={risks.factors} /> : <p className="muted">{risks.message}</p>}
       </section>
 
-      <section className="card">
+      <section className="card" id="what-changed">
         <h2>
           What changed {changes.from_year ? `· FY${changes.from_year} → FY${changes.to_year}` : ""}
         </h2>
         {changes.status === "available" ? (
           <>
             <p className="small muted">
-              {Object.entries(changes.counts)
-                .map(([k, v]) => `${v} ${k}`)
-                .join(" · ")}
+              {changeCountsLine(changes.counts)}. Changed factors are tagged by what differs sentence by sentence:
+              dates or figures only, edits only (every change edits a sentence that was already there), or
+              substantive (sentences added or removed outright).
             </p>
-            <ChangeGroup title="New" items={by("new")} />
-            <ChangeGroup title="Removed" items={by("removed")} />
-            <ChangeGroup title="Changed" items={by("changed")} />
+            <ChangeGroup title="New" items={by("new")} ticker={company.ticker} />
+            <ChangeGroup title="Removed" items={by("removed")} ticker={company.ticker} />
+            <ChangeGroup title="Changed" items={byChangeKind(by("changed"))} ticker={company.ticker} />
           </>
         ) : (
           <p className="muted">{changes.message}</p>

@@ -67,16 +67,38 @@ def company_path(ticker: str) -> str:
     return COMPANY_PATH.format(ticker=ticker.upper())
 
 
+def change_path(ticker: str, latest_factor_id: int) -> str:
+    return f"{company_path(ticker)}/changes/{latest_factor_id}"
+
+
+def changed_factor_ids(company_body: Mapping[str, Any]) -> list[int]:
+    """Latest-year ids of the changed pairs a company page lists (each has a sentence diff)."""
+    changes = (company_body.get("changes") or {}).get("changes") or []
+    return [
+        c["latest"]["factor_id"]
+        for c in changes
+        if c.get("status") == "changed" and c.get("prior") and c.get("latest")
+    ]
+
+
 def build_snapshots(get: Callable[[str], Any], tickers: Iterable[str]) -> dict[str, dict[str, Any]]:
     """`get(path)` returns an HTTP response (a TestClient over the *live*, non-demo app).
+    Stores each company page and the sentence diff of every changed pair it lists.
     Any failure stops the build, so the demo never ships a partial snapshot."""
     bodies: dict[str, dict[str, Any]] = {}
-    for ticker in tickers:
-        path = company_path(ticker)
+
+    def fetch(path: str) -> dict[str, Any]:
         response = get(path)
         if response.status_code != 200:
             raise RuntimeError(f"{path} returned {response.status_code}: {response.text[:300]}")
-        bodies[path] = response.json()
+        body: dict[str, Any] = response.json()
+        bodies[path] = body
+        return body
+
+    for ticker in tickers:
+        company = fetch(company_path(ticker))
+        for factor_id in changed_factor_ids(company):
+            fetch(change_path(ticker, factor_id))
     return bodies
 
 

@@ -100,6 +100,24 @@ def test_build_snapshots_keys_by_api_path() -> None:
     }
 
 
+def test_build_snapshots_adds_the_sentence_diff_of_each_changed_pair() -> None:
+    company = {
+        "changes": {
+            "changes": [
+                {"status": "new", "prior": None, "latest": {"factor_id": 7}},
+                {"status": "changed", "prior": {"factor_id": 3}, "latest": {"factor_id": 9}},
+            ]
+        }
+    }
+
+    def get(path: str) -> Any:
+        return SimpleNamespace(
+            status_code=200, json=lambda: company if path.count("/") == 3 else {"p": path}, text=""
+        )
+
+    assert list(dd.build_snapshots(get, ["exmp"])) == ["/api/companies/EXMP", "/api/companies/EXMP/changes/9"]
+
+
 def test_build_snapshots_stops_on_any_failure() -> None:
     responses = {"/api/companies/AAPL": 200, "/api/companies/JPM": 502}
 

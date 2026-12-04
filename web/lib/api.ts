@@ -9,6 +9,8 @@ export type QuarterValue = S["QuarterValue"];
 export type FilingRef = S["FilingRef"];
 export type RiskFactorOut = S["RiskFactorOut"];
 export type RiskChange = S["RiskChange"];
+export type RiskChangeDetail = S["RiskChangeDetail"];
+export type AtAGlance = S["AtAGlance"];
 export type ChunkDetail = S["ChunkDetail"];
 export type EvalRunSummary = S["EvalRunSummary"];
 export type EvalRunDetail = S["EvalRunDetail"];
@@ -64,6 +66,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   companies: () => request<CompanyListItem[]>("/api/companies"),
   company: (ticker: string) => request<CompanyDetail>(`/api/companies/${encodeURIComponent(ticker)}`),
+  riskChange: (ticker: string, latestFactorId: number) =>
+    request<RiskChangeDetail>(`/api/companies/${encodeURIComponent(ticker)}/changes/${latestFactorId}`),
   chunk: (id: number) => request<ChunkDetail>(`/api/chunks/${id}`),
   evals: () => request<EvalRunSummary[]>("/api/evals"),
   evalRun: (id: string) => request<EvalRunDetail>(`/api/evals/${encodeURIComponent(id)}`),

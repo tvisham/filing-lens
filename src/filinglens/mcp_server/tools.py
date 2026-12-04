@@ -35,17 +35,21 @@ from filinglens.mcp_server.schemas import (
     PricePoint,
     QuarterValue,
     RiskChange,
+    RiskChangeDetail,
     RiskChangesResult,
     RiskFactorOut,
     RiskFactorsResult,
     RiskSearchResult,
     SearchResult,
     SectorRiskResult,
+    SentenceSegment,
+    WordSpan,
 )
 from filinglens.pipeline import company_filings, load_ticker_index
 from filinglens.prices.alphavantage import MAX_SHARE_COUNT_AGE_DAYS, PriceBar, latest_share_count, market_cap
 from filinglens.prices.alphavantage import SOURCE as PRICE_SOURCE
 from filinglens.risk.embed import Embedder
+from filinglens.risk.sentence_diff import diff_sentences
 from filinglens.risk.store import RiskStore, StoredFactor, StoredSection
 
 MAX_YEARS = 10
@@ -333,6 +337,7 @@ def get_risk_changes(ctx: ToolContext, ticker: str, limit: int = 50) -> RiskChan
             continue
         prior = by_id.get(r.from_factor_id) if r.from_factor_id is not None else None
         latest = by_id.get(r.to_factor_id) if r.to_factor_id is not None else None
+        sentences = diff_sentences(prior.text, latest.text) if prior and latest else None
         changes.append(
             RiskChange(
                 status=r.status,
@@ -340,6 +345,10 @@ def get_risk_changes(ctx: ToolContext, ticker: str, limit: int = 50) -> RiskChan
                 latest=_factor_ref(latest) if latest else None,
                 match_score=r.similarity,
                 text_similarity=r.text_similarity,
+                change_kind=sentences.kind if sentences else None,
+                sentences_added=sentences.added if sentences else None,
+                sentences_removed=sentences.removed if sentences else None,
+                sentences_edited=sentences.edited if sentences else None,
             )
         )
     return RiskChangesResult(
@@ -350,6 +359,44 @@ def get_risk_changes(ctx: ToolContext, ticker: str, limit: int = 50) -> RiskChan
         to_year=rows[0].to_year,
         counts=counts,
         changes=changes[: max(1, min(limit, MAX_LIMIT))],
+    )
+
+
+def get_risk_change_detail(ctx: ToolContext, ticker: str, latest_factor_id: int) -> RiskChangeDetail:
+    """The sentence-level diff of one changed pair, named by its latest-year factor id."""
+    entry = ctx.resolve(ticker)
+    store = ctx.risk_store()
+    row = next(
+        (r for r in store.diffs(entry.cik) if r.status == "changed" and r.to_factor_id == latest_factor_id),
+        None,
+    )
+    if row is None or row.from_factor_id is None:
+        raise ToolInputError(f"{entry.ticker} has no changed risk factor {latest_factor_id}.")
+    by_id: dict[int, StoredFactor] = {}
+    for section in store.sections(entry.cik):
+        by_id |= {f.id: f for f in store.factors(section.id)}
+    prior, latest = by_id[row.from_factor_id], by_id[latest_factor_id]
+    sentences = diff_sentences(prior.text, latest.text)
+    return RiskChangeDetail(
+        ticker=entry.ticker,
+        from_year=row.from_year,
+        to_year=row.to_year,
+        prior=_factor_ref(prior),
+        latest=_factor_ref(latest),
+        change_kind=sentences.kind,
+        sentences_added=sentences.added,
+        sentences_removed=sentences.removed,
+        sentences_edited=sentences.edited,
+        sentences_unchanged=sentences.unchanged,
+        segments=[
+            SentenceSegment(
+                op=seg.op,
+                text=seg.text,
+                edited=seg.edited,
+                words=[WordSpan(op=w.op, text=w.text) for w in seg.words] if seg.words is not None else None,
+            )
+            for seg in sentences.segments
+        ],
     )
 
 

@@ -35,6 +35,7 @@ from filinglens.mcp_server.schemas import (
     FilingIndex,
     FinancialsResult,
     PriceHistoryResult,
+    RiskChangeDetail,
     RiskChangesResult,
     RiskFactorsResult,
 )
@@ -52,8 +53,34 @@ class CompanyListItem(BaseModel):
     sector: str
 
 
+class CategoryCount(BaseModel):
+    category: str
+    count: int
+
+
+class LongestFactor(BaseModel):
+    factor_id: int
+    heading: str | None
+    words: int
+
+
+class AtAGlance(BaseModel):
+    """Computed from the database (no model): see `filinglens.risk.glance`."""
+
+    fiscal_year: int
+    factor_count: int
+    classified_count: int
+    classifier: str | None = Field(description="model of the stored classifications, e.g. local-zero-shot")
+    top_categories: list[CategoryCount]
+    from_year: int | None
+    to_year: int | None
+    change_counts: dict[str, int] = Field(description="new / removed / changed / unchanged")
+    longest: list[LongestFactor] = Field(description="most words first; ties in filing order")
+
+
 class CompanyDetail(BaseModel):
     company: CompanyInfo
+    glance: AtAGlance | None = None
     filings: FilingIndex
     financials: FinancialsResult
     risks: RiskFactorsResult
@@ -124,6 +151,36 @@ class Decision(BaseModel):
     reviewer: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=1, max_length=2000)
     edited_output: dict[str, Any] | None = None
+
+
+def at_a_glance(ctx: tools.ToolContext, ticker: str, changes: RiskChangesResult) -> AtAGlance | None:
+    """The computed "At a glance" figures for the latest 10-K's risk factors."""
+    from collections import Counter
+
+    from filinglens.risk.glance import category_counts, longest
+
+    store = ctx.risk_store()
+    sections = store.sections(ctx.resolve(ticker).cik)
+    if not sections:
+        return None
+    factors = store.factors(sections[0].id)
+    classified = [f for f in factors if f.status == "classified"]
+    models = Counter(f.model for f in classified if f.model)
+    return AtAGlance(
+        fiscal_year=sections[0].fiscal_year,
+        factor_count=len(factors),
+        classified_count=len(classified),
+        classifier=models.most_common(1)[0][0] if models else None,
+        top_categories=[CategoryCount(category=c, count=n) for c, n in category_counts(factors)],
+        from_year=changes.from_year,
+        to_year=changes.to_year,
+        change_counts={k: changes.counts.get(k, 0) for k in ("new", "removed", "changed", "unchanged")}
+        if changes.status == "available"
+        else {},
+        longest=[
+            LongestFactor(factor_id=f.factor_id, heading=f.heading, words=f.words) for f in longest(factors)
+        ],
+    )
 
 
 # -- dependencies ------------------------------------------------------------------------
@@ -250,20 +307,20 @@ def create_app(
             else []
         )
 
-    def company_snapshot(ticker: str, b: Backend) -> CompanyDetail:
+    def stored[M: BaseModel](path: str, model: type[M], b: Backend, missing: str) -> M:
         """Demo mode: the stored response (`filinglens demo snapshot`); never calls SEC."""
         from pydantic import ValidationError
 
         from filinglens.db.models import ApiSnapshot
         from filinglens.db.session import session_scope
-        from filinglens.demo_data import company_path
 
         with session_scope(engine_of(b)) as session:
-            row = session.get(ApiSnapshot, company_path(ticker))
+            row = session.get(ApiSnapshot, path)
             if row is None:
-                raise HTTPException(status_code=404, detail=f"{ticker.upper()} is not in the demo data")
+                raise HTTPException(status_code=404, detail=missing)
+            body = row.body | ({"as_of": row.created_at.isoformat()} if "as_of" in model.model_fields else {})
             try:
-                return CompanyDetail.model_validate(row.body | {"as_of": row.created_at.isoformat()})
+                return model.model_validate(body)
             except ValidationError as exc:  # stored before an API schema change
                 raise HTTPException(
                     status_code=503, detail="the demo snapshot is out of date: re-run `filinglens demo seed`"
@@ -272,7 +329,9 @@ def create_app(
     @app.get("/api/companies/{ticker}")
     def company(ticker: TickerPath, b: BackendDep) -> CompanyDetail:
         if demo_mode:
-            return company_snapshot(ticker, b)
+            from filinglens.demo_data import company_path
+
+            return stored(company_path(ticker), CompanyDetail, b, f"{ticker.upper()} is not in the demo data")
         ctx = b.ctx
         try:
             info = tools.lookup_company(ctx, ticker)
@@ -280,16 +339,39 @@ def create_app(
             financials = tools.get_financials(ctx, ticker, quarters=8)
         except tools.ToolInputError as exc:
             raise _http(exc) from exc
+        glance = None
         try:
             risks = tools.get_risk_factors(ctx, ticker)
-            changes = tools.get_risk_changes(ctx, ticker)
+            changes = tools.get_risk_changes(ctx, ticker, limit=tools.MAX_LIMIT)
+            glance = at_a_glance(ctx, ticker, changes)
         except tools.ToolInputError as exc:  # no risk store configured
             risks = RiskFactorsResult(ticker=info.ticker, status="not_available", message=str(exc))
             changes = RiskChangesResult(ticker=info.ticker, status="not_available", message=str(exc))
         prices = tools.get_price_history(ctx, ticker, days=100)
         return CompanyDetail(
-            company=info, filings=filings, financials=financials, risks=risks, changes=changes, prices=prices
+            company=info,
+            glance=glance,
+            filings=filings,
+            financials=financials,
+            risks=risks,
+            changes=changes,
+            prices=prices,
         )
+
+    @app.get("/api/companies/{ticker}/changes/{factor_id}")
+    def risk_change(ticker: TickerPath, factor_id: int, b: BackendDep) -> RiskChangeDetail:
+        """One changed risk factor, sentence by sentence; `factor_id` is its latest-year id."""
+        if demo_mode:
+            from filinglens.demo_data import change_path
+
+            return stored(
+                change_path(ticker, factor_id), RiskChangeDetail, b, f"no changed risk factor {factor_id}"
+            )
+        try:
+            return tools.get_risk_change_detail(b.ctx, ticker, factor_id)
+        except tools.ToolInputError as exc:
+            status = 503 if "not configured" in str(exc) else 404
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
 
     @app.get("/api/chunks/{chunk_id}")
     def chunk(chunk_id: int, b: BackendDep) -> ChunkDetail:

@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/companies/{ticker}/changes/{factor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Risk Change
+         * @description One changed risk factor, sentence by sentence; `factor_id` is its latest-year id.
+         */
+        get: operations["risk_change_api_companies__ticker__changes__factor_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chunks/{chunk_id}": {
         parameters: {
             query?: never;
@@ -182,6 +202,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AtAGlance
+         * @description Computed from the database (no model): see `filinglens.risk.glance`.
+         */
+        AtAGlance: {
+            /** Fiscal Year */
+            fiscal_year: number;
+            /** Factor Count */
+            factor_count: number;
+            /** Classified Count */
+            classified_count: number;
+            /**
+             * Classifier
+             * @description model of the stored classifications, e.g. local-zero-shot
+             */
+            classifier: string | null;
+            /** Top Categories */
+            top_categories: components["schemas"]["CategoryCount"][];
+            /** From Year */
+            from_year: number | null;
+            /** To Year */
+            to_year: number | null;
+            /**
+             * Change Counts
+             * @description new / removed / changed / unchanged
+             */
+            change_counts: {
+                [key: string]: number;
+            };
+            /**
+             * Longest
+             * @description most words first; ties in filing order
+             */
+            longest: components["schemas"]["LongestFactor"][];
+        };
+        /** CategoryCount */
+        CategoryCount: {
+            /** Category */
+            category: string;
+            /** Count */
+            count: number;
+        };
         /** ChunkDetail */
         ChunkDetail: {
             /** Chunk Id */
@@ -205,6 +267,7 @@ export interface components {
         /** CompanyDetail */
         CompanyDetail: {
             company: components["schemas"]["CompanyInfo"];
+            glance?: components["schemas"]["AtAGlance"] | null;
             filings: components["schemas"]["FilingIndex"];
             financials: components["schemas"]["FinancialsResult"];
             risks: components["schemas"]["RiskFactorsResult"];
@@ -465,6 +528,15 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LongestFactor */
+        LongestFactor: {
+            /** Factor Id */
+            factor_id: number;
+            /** Heading */
+            heading: string | null;
+            /** Words */
+            words: number;
+        };
         /** MetricPoint */
         MetricPoint: {
             /** Metric */
@@ -680,6 +752,46 @@ export interface components {
              * @description 1.0 = identical wording
              */
             text_similarity: number | null;
+            /**
+             * Change Kind
+             * @description Changed pairs only: figures_only = only numbers or dates differ; edits_only = every change edits a sentence that was already there; substantive = sentences added or removed
+             */
+            change_kind?: ("identical" | "figures_only" | "edits_only" | "substantive") | null;
+            /** Sentences Added */
+            sentences_added?: number | null;
+            /** Sentences Removed */
+            sentences_removed?: number | null;
+            /** Sentences Edited */
+            sentences_edited?: number | null;
+        };
+        /**
+         * RiskChangeDetail
+         * @description One changed risk factor, sentence by sentence (prior 10-K vs latest).
+         */
+        RiskChangeDetail: {
+            /** Ticker */
+            ticker: string;
+            /** From Year */
+            from_year: number;
+            /** To Year */
+            to_year: number;
+            prior: components["schemas"]["FactorRef"];
+            latest: components["schemas"]["FactorRef"];
+            /**
+             * Change Kind
+             * @enum {string}
+             */
+            change_kind: "identical" | "figures_only" | "edits_only" | "substantive";
+            /** Sentences Added */
+            sentences_added: number;
+            /** Sentences Removed */
+            sentences_removed: number;
+            /** Sentences Edited */
+            sentences_edited: number;
+            /** Sentences Unchanged */
+            sentences_unchanged: number;
+            /** Segments */
+            segments: components["schemas"]["SentenceSegment"][];
         };
         /** RiskChangesResult */
         RiskChangesResult: {
@@ -773,6 +885,27 @@ export interface components {
              */
             factors: components["schemas"]["RiskFactorOut"][];
         };
+        /** SentenceSegment */
+        SentenceSegment: {
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "same" | "removed" | "added";
+            /** Text */
+            text: string;
+            /**
+             * Edited
+             * @description half of an edit: a removed sentence followed by its new version
+             * @default false
+             */
+            edited: boolean;
+            /**
+             * Words
+             * @description new half of an edit: the word-level changes
+             */
+            words?: components["schemas"]["WordSpan"][] | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -785,6 +918,16 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WordSpan */
+        WordSpan: {
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "same" | "removed" | "added";
+            /** Text */
+            text: string;
         };
     };
     responses: never;
@@ -877,6 +1020,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompanyDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    risk_change_api_companies__ticker__changes__factor_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+                factor_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskChangeDetail"];
                 };
             };
             /** @description Validation Error */

@@ -12,6 +12,57 @@
   "former_names": [],
   "predecessor_ciks": []
  },
+ "glance": {
+  "fiscal_year": 2025,
+  "factor_count": 8,
+  "classified_count": 8,
+  "classifier": "claude-opus-5-5",
+  "top_categories": [
+   {
+    "category": "macro",
+    "count": 7
+   },
+   {
+    "category": "ai_technology",
+    "count": 1
+   }
+  ],
+  "from_year": 2024,
+  "to_year": 2025,
+  "change_counts": {
+   "new": 1,
+   "removed": 0,
+   "changed": 1,
+   "unchanged": 6
+  },
+  "longest": [
+   {
+    "factor_id": 7,
+    "heading": "The Company may be harmed by changes in talent conditions.",
+    "words": 268
+   },
+   {
+    "factor_id": 1,
+    "heading": "The Company may be harmed by changes in economy conditions.",
+    "words": 216
+   },
+   {
+    "factor_id": 2,
+    "heading": "The Company may be harmed by changes in competition conditions.",
+    "words": 216
+   },
+   {
+    "factor_id": 3,
+    "heading": "The Company may be harmed by changes in suppliers conditions.",
+    "words": 216
+   },
+   {
+    "factor_id": 4,
+    "heading": "The Company may be harmed by changes in cyber conditions.",
+    "words": 216
+   }
+  ]
+ },
  "filings": {
   "ticker": "EXMP",
   "cik": "0000000001",
@@ -348,7 +399,11 @@
      ]
     },
     "match_score": null,
-    "text_similarity": null
+    "text_similarity": null,
+    "change_kind": null,
+    "sentences_added": null,
+    "sentences_removed": null,
+    "sentences_edited": null
    },
    {
     "status": "changed",
@@ -377,7 +432,11 @@
      ]
     },
     "match_score": 0.9676,
-    "text_similarity": 0.8926
+    "text_similarity": 0.8926,
+    "change_kind": "substantive",
+    "sentences_added": 4,
+    "sentences_removed": 0,
+    "sentences_edited": 0
    }
   ]
  },

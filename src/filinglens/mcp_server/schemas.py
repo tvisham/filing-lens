@@ -139,6 +139,42 @@ class RiskChange(BaseModel):
     latest: FactorRef | None
     match_score: float | None
     text_similarity: float | None = Field(description="1.0 = identical wording")
+    change_kind: Literal["identical", "figures_only", "edits_only", "substantive"] | None = Field(
+        None,
+        description="Changed pairs only: figures_only = only numbers or dates differ; edits_only = "
+        "every change edits a sentence that was already there; substantive = sentences added or removed",
+    )
+    sentences_added: int | None = None
+    sentences_removed: int | None = None
+    sentences_edited: int | None = None
+
+
+class WordSpan(BaseModel):
+    op: Literal["same", "removed", "added"]
+    text: str
+
+
+class SentenceSegment(BaseModel):
+    op: Literal["same", "removed", "added"]
+    text: str
+    edited: bool = Field(False, description="half of an edit: a removed sentence followed by its new version")
+    words: list[WordSpan] | None = Field(None, description="new half of an edit: the word-level changes")
+
+
+class RiskChangeDetail(BaseModel):
+    """One changed risk factor, sentence by sentence (prior 10-K vs latest)."""
+
+    ticker: str
+    from_year: int
+    to_year: int
+    prior: FactorRef
+    latest: FactorRef
+    change_kind: Literal["identical", "figures_only", "edits_only", "substantive"]
+    sentences_added: int
+    sentences_removed: int
+    sentences_edited: int
+    sentences_unchanged: int
+    segments: list[SentenceSegment]
 
 
 class RiskChangesResult(BaseModel):

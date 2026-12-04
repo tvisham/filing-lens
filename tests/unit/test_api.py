@@ -102,6 +102,46 @@ def test_company_detail(client: TestClient) -> None:
     assert {f["form"] for f in body["filings"]["filings"]} == {"10-K"}
 
 
+def test_company_at_a_glance_is_computed(client: TestClient) -> None:
+    body = client.get("/api/companies/EXMP").json()
+    glance, factors = body["glance"], body["risks"]["factors"]
+    assert glance["fiscal_year"] == body["risks"]["fiscal_year"] and glance["factor_count"] == len(factors)
+    assert glance["classified_count"] == len(factors) and glance["classifier"] == "claude-opus-5-5"
+    assert glance["change_counts"] == {"new": 1, "removed": 0, "changed": 1, "unchanged": len(factors) - 2}
+    assert len(glance["longest"]) == 5
+    words = [f["words"] for f in glance["longest"]]
+    assert words == sorted(words, reverse=True)
+    assert {f["factor_id"] for f in glance["longest"]} <= {f["factor_id"] for f in factors}
+    counts = [c["count"] for c in glance["top_categories"]]
+    assert 0 < len(counts) <= 3 and counts == sorted(counts, reverse=True)
+
+
+def test_changed_factor_sentence_diff(client: TestClient) -> None:
+    changes = client.get("/api/companies/EXMP").json()["changes"]["changes"]
+    (changed,) = [c for c in changes if c["status"] == "changed"]
+    assert changed["change_kind"] in {"figures_only", "edits_only", "substantive"}
+    assert changed["sentences_added"] + changed["sentences_removed"] + changed["sentences_edited"] > 0
+    (new,) = [c for c in changes if c["status"] == "new"]
+    assert new["change_kind"] is None
+
+    factor_id = changed["latest"]["factor_id"]
+    body = client.get(f"/api/companies/EXMP/changes/{factor_id}").json()
+    assert (
+        body["latest"]["factor_id"] == factor_id
+        and body["prior"]["factor_id"] == changed["prior"]["factor_id"]
+    )
+    assert body["change_kind"] == changed["change_kind"]
+    ops = [(s["op"], s["edited"]) for s in body["segments"]]
+    assert ops.count(("added", False)) == body["sentences_added"]
+    assert ops.count(("removed", False)) == body["sentences_removed"]
+    assert ops.count(("added", True)) == ops.count(("removed", True)) == body["sentences_edited"]
+    assert ops.count(("same", False)) == body["sentences_unchanged"]
+    assert all((s["words"] is not None) == (s["edited"] and s["op"] == "added") for s in body["segments"])
+
+    assert client.get(f"/api/companies/EXMP/changes/{new['latest']['factor_id']}").status_code == 404
+    assert client.get("/api/companies/EXMP/changes/999999").status_code == 404
+
+
 def test_company_errors(client: TestClient) -> None:
     assert client.get("/api/companies/PRIVATECO").status_code == 404
     assert client.get("/api/companies/drop;table").status_code == 422  # path pattern
