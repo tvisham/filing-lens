@@ -891,21 +891,25 @@ def demo_snapshot() -> None:
 @click.option(
     "--target-url",
     envvar="DEMO_DATABASE_URL",
-    required=True,
-    help="The demo database (Neon). Defaults to $DEMO_DATABASE_URL; use the variable so the "
-    "password stays out of your shell history.",
+    help="The demo database (Neon). Defaults to DEMO_DATABASE_URL from the environment, then "
+    "from .env; use one of those so the password stays out of your shell history.",
 )
 @click.option("--skip-snapshot", is_flag=True, help="Reuse the snapshots already stored locally.")
 @click.option("--yes", is_flag=True, help="Don't ask before replacing the target's tables.")
-def demo_seed(target_url: str, skip_snapshot: bool, yes: bool) -> None:
+def demo_seed(target_url: str | None, skip_snapshot: bool, yes: bool) -> None:
     """Copy the local database (DATABASE_URL) into the demo database, then verify it."""
     from alembic import command as alembic_command
     from alembic.config import Config
+    from dotenv import dotenv_values
 
     from filinglens import demo_data as dd
     from filinglens.db.localdb import resolve
     from filinglens.db.session import make_engine
     from filinglens.settings import get_database_url, get_settings
+
+    target_url = target_url or dotenv_values(".env").get("DEMO_DATABASE_URL")
+    if not target_url:
+        raise click.UsageError("set DEMO_DATABASE_URL (in the environment or .env) or pass --target-url")
 
     source_url, target = get_database_url(), resolve(target_url)
     if dd.same_database(source_url, target):

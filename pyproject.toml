@@ -25,6 +25,7 @@ dependencies = [
     "fastapi>=0.115",
     # Imported by `filinglens api serve` and the Docker entry point; declared, not left to mcp's deps.
     "uvicorn>=0.30",
+    "python-dotenv>=1.0",
 ]
 
 [project.scripts]
@@ -82,3 +83,8 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = ["filinglens.db.migrations.*"]
 ignore_errors = true
+
+[[tool.mypy.overrides]]
+# Optional extras (embeddings, localdb): CI installs neither, and their imports are guarded.
+module = ["sentence_transformers", "sentence_transformers.*", "pgserver", "pgserver.*"]
+ignore_missing_imports = true

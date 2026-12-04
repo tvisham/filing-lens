@@ -215,3 +215,22 @@ def test_scan_masks_the_match_and_keeps_it_on_one_line() -> None:
     (finding,) = dd.scan_text("t.c", "before" + NL + "Quixote" + NL + "after", needles)
     assert "Quixote" not in finding.sample and NL not in finding.sample
     assert str(finding).startswith("t.c: name: ")
+
+
+def test_plain_sql_steps_pairs_copy_statements_with_their_rows() -> None:
+    lines = [
+        BS + "restrict abc123" + NL,
+        "SET statement_timeout = 0;" + NL,
+        "CREATE FUNCTION public.f() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql;" + NL,
+        "COPY public.companies (id, ticker) FROM stdin;" + NL,
+        "1" + chr(9) + "AAPL" + NL,
+        "2" + chr(9) + "a" + BS + "nb" + NL,
+        BS + "." + NL,
+        "SELECT 1;" + NL,
+        BS + "unrestrict abc123" + NL,
+    ]
+    steps = list(dd.plain_sql_steps(lines))
+    assert [k for k, _ in steps] == ["sql", "copy:COPY public.companies (id, ticker) FROM stdin", "sql"]
+    assert "$$ BEGIN RETURN NULL; END $$" in steps[0][1] and "restrict" not in steps[0][1]
+    assert steps[1][1] == ["1" + chr(9) + "AAPL" + NL, "2" + chr(9) + "a" + BS + "nb" + NL]
+    assert steps[2][1] == "SELECT 1;" + NL

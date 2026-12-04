@@ -28,7 +28,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -177,10 +177,15 @@ def dump(source_url: str, out: Path) -> None:
 
 
 def restore(dump_file: Path, target_url: str, *, exclude_data: Iterable[str] = ()) -> None:
-    env = libpq_env(target_url)
-    toc = _run([pg_tool("pg_restore"), "--list", str(dump_file)], env)
+    """Restore `dump_file` into `target_url` in one transaction (all or nothing).
+
+    The bundled `pg_restore` (pgserver) is built without SSL, and hosted databases such as
+    Neon require it. So `pg_restore` only converts the dump to a plain SQL file (no
+    connection), and psycopg, whose bundled libpq has SSL, loads that file."""
+    toc = _run([pg_tool("pg_restore"), "--list", str(dump_file)], {})
     listing = dump_file.with_suffix(".list")
     listing.write_text(restore_list(toc, exclude_data), encoding="utf-8")
+    sql_file = dump_file.with_suffix(".sql")
     _run(
         [
             pg_tool("pg_restore"),
@@ -188,14 +193,69 @@ def restore(dump_file: Path, target_url: str, *, exclude_data: Iterable[str] = (
             "--if-exists",
             "--no-owner",
             "--no-privileges",
-            "--single-transaction",  # all or nothing
-            "--exit-on-error",
             f"--use-list={listing}",
-            f"--dbname={env['PGDATABASE']}",  # host, user and password come from PG* variables
+            f"--file={sql_file}",
             str(dump_file),
         ],
-        env,
+        {},
     )
+    try:
+        load_plain_sql(target_url, sql_file)
+    finally:
+        sql_file.unlink(missing_ok=True)
+
+
+_BACKSLASH = chr(92)
+COPY_END = _BACKSLASH + "."  # the line that ends a COPY block's data
+
+
+def plain_sql_steps(lines: Iterable[str]) -> Iterator[tuple[str, str | list[str]]]:
+    """Split `pg_restore --file` output into ("sql", statements) and ("copy", data lines)
+    steps. COPY statements are paired with their data lines; psql meta-commands (lines
+    starting with a backslash, e.g. `restrict`) are skipped."""
+    sql: list[str] = []
+    it = iter(lines)
+    for line in it:
+        head = line.rstrip()
+        if head.startswith("COPY ") and head.endswith(" FROM stdin;"):
+            if "".join(sql).strip():
+                yield "sql", "".join(sql)
+            sql = []
+            data: list[str] = []
+            for row in it:
+                if row.rstrip(chr(13) + chr(10)) == COPY_END:
+                    break
+                data.append(row)
+            yield "copy:" + head[:-1], data
+        elif line.startswith(_BACKSLASH):
+            continue
+        else:
+            sql.append(line)
+    if "".join(sql).strip():
+        yield "sql", "".join(sql)
+
+
+def load_plain_sql(target_url: str, sql_file: Path) -> None:
+    """Run a plain SQL dump through psycopg in a single transaction."""
+    import psycopg
+
+    conninfo = make_url(target_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    with (
+        psycopg.connect(conninfo) as conn,  # one transaction: commits on success, rolls back on error
+        conn.cursor() as cur,
+        sql_file.open(encoding="utf-8", newline="") as fh,
+    ):
+        try:
+            for kind, payload in plain_sql_steps(fh):
+                if kind == "sql":
+                    assert isinstance(payload, str)
+                    cur.execute(payload.encode("utf-8"))  # several statements, no parameters
+                else:
+                    with cur.copy(kind.removeprefix("copy:").encode("utf-8")) as copy:
+                        for row in payload:
+                            copy.write(row)
+        except psycopg.Error as exc:  # the message names the statement, never the password
+            raise RuntimeError(f"restore into {describe(target_url)} failed (rolled back): {exc}") from exc
 
 
 # -- verification --------------------------------------------------------------------------

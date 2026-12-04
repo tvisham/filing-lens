@@ -39,7 +39,7 @@ standard rates once usage passes it.
 | Render | `PORT` | set by Render (10000); don't add it | no |
 | Vercel | `NEXT_PUBLIC_FILINGLENS_API_URL` | `https://filinglens-api.onrender.com` (your Render URL, no trailing slash) | no (public by design) |
 | Vercel | `NEXT_PUBLIC_DEMO_MODE` | `true` | no |
-| your laptop only | `DEMO_DATABASE_URL` | the Neon URL, only while seeding | **yes** |
+| your laptop only | `DEMO_DATABASE_URL` | the Neon direct URL: a shell variable while seeding, or a line in the gitignored `.env` (`neon init` writes it there as `DATABASE_URL_UNPOOLED`; rename it, and keep `DATABASE_URL` pointing at your local database) | **yes** |
 
 Not set anywhere in the demo: `ANTHROPIC_API_KEY`, `API_TOKEN`, `ALPHAVANTAGE_API_KEY`.
 
