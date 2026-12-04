@@ -905,34 +905,56 @@ def demo_seed(target_url: str, skip_snapshot: bool, yes: bool) -> None:
     from filinglens import demo_data as dd
     from filinglens.db.localdb import resolve
     from filinglens.db.session import make_engine
-    from filinglens.settings import get_database_url
+    from filinglens.settings import get_database_url, get_settings
 
     source_url, target = get_database_url(), resolve(target_url)
     if dd.same_database(source_url, target):
         raise click.ClickException("the target is the source database")
+    needles = dd.PrivacyNeedles.from_user_agent(get_settings().sec_user_agent)
     if not yes:
         click.confirm(
             f"Replace every FilingLens table in {dd.describe(target)} "
-            f"with a copy of {dd.describe(source_url)}?",
+            f"with a scrubbed copy of {dd.describe(source_url)}?",
             abort=True,
         )
     try:
-        click.echo("1/5 migrating the local database")
+        click.echo("1/6 migrating the local database")
         alembic_command.upgrade(Config("alembic.ini"), "head")
         if skip_snapshot:
-            click.echo("2/5 snapshots: skipped (--skip-snapshot)")
+            click.echo("2/6 snapshots: skipped (--skip-snapshot)")
         else:
-            click.echo(f"2/5 stored {_snapshot_local()} company snapshots")
+            click.echo(f"2/6 stored {_snapshot_local()} company snapshots")
         dd.dump(source_url, dd.DUMP_FILE)
-        click.echo(f"3/5 dumped to {dd.DUMP_FILE} ({dd.DUMP_FILE.stat().st_size / 1e6:.1f} MB)")
+        click.echo(f"3/6 dumped to {dd.DUMP_FILE} ({dd.DUMP_FILE.stat().st_size / 1e6:.1f} MB)")
+
+        staging = resolve(dd.STAGING_DATABASE)
+        if dd.same_database(staging, source_url) or dd.same_database(staging, target):
+            raise click.ClickException("the staging database must differ from the source and the target")
+        staging_engine = make_engine(staging)
+        dd.ensure_vector_extension(staging_engine)
+        dd.restore(dd.DUMP_FILE, staging, exclude_data=dd.EXCLUDED_DATA)
+        dd.scrub(staging_engine)
+        findings = dd.scan_database(staging_engine, needles)
+        if findings:
+            for finding in findings[:25]:
+                click.echo(f"  {finding}", err=True)
+            raise click.ClickException(
+                f"privacy scan found {len(findings)} match(es) in the staging copy; "
+                "nothing was sent to the demo database"
+            )
+        click.echo(
+            f"4/6 scrubbed and scanned a staging copy: clean (rows left out: {', '.join(dd.EXCLUDED_DATA)})"
+        )
+
+        dd.dump(staging, dd.STAGING_DUMP_FILE)
         target_engine = make_engine(target)
         dd.ensure_vector_extension(target_engine)
-        dd.restore(dd.DUMP_FILE, target)
-        click.echo(f"4/5 restored into {dd.describe(target)}")
-        result = dd.check(make_engine(source_url), target_engine)
+        dd.restore(dd.STAGING_DUMP_FILE, target)
+        click.echo(f"5/6 restored into {dd.describe(target)}")
+        result = dd.check(staging_engine, target_engine)
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo("5/5 rows (local -> demo):")
+    click.echo("6/6 rows (scrubbed staging -> demo):")
     for table, (a, b) in result.counts.items():
         click.echo(f"  {table:<18} {a:>8} -> {b:>8}{'' if a == b else '   MISMATCH'}")
     click.echo(

@@ -149,3 +149,69 @@ def test_the_api_runs_without_torch_or_sentence_transformers() -> None:
     )
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().endswith("ok")
+
+
+# -- privacy guard -------------------------------------------------------------------------
+
+NL, BS = chr(10), chr(92)
+FAKE_UA = "FilingLens Jane Quixote jane.quixote42@example.com"
+
+
+def test_restore_list_can_leave_out_a_tables_rows() -> None:
+    toc = NL.join(
+        [
+            "230; 1259 16500 TABLE public audit_log postgres",
+            "4420; 0 16500 TABLE DATA public audit_log postgres",
+            "4410; 0 16400 TABLE DATA public companies postgres",
+            "4600; 2620 16510 TRIGGER public audit_log audit_log_append_only postgres",
+        ]
+    )
+    kept = dd.restore_list(toc, exclude_data=["audit_log"])
+    assert "TABLE DATA public audit_log" not in kept
+    assert "TABLE public audit_log" in kept and "TRIGGER public audit_log" in kept
+    assert "TABLE DATA public companies" in kept
+
+
+def test_privacy_needles_come_from_the_user_agent_but_not_its_domain() -> None:
+    needles = dd.PrivacyNeedles.from_user_agent(FAKE_UA)
+    assert needles.user_agent == FAKE_UA.lower()
+    assert set(needles.names) == {"jane", "quixote"}  # not filinglens, example or com
+
+
+def test_placeholder_user_agent_has_no_name_needles() -> None:
+    assert dd.PrivacyNeedles.from_user_agent("FilingLens Your Name your.name@example.com").names == ()
+
+
+@pytest.mark.parametrize(
+    ("value", "kind"),
+    [
+        ("requested with " + FAKE_UA, "user agent"),
+        ("contact jane.quixote42@example.com", "email address"),
+        ("ir@company.example.org for questions", "email address"),
+        ('{"reviewer": "Quixote"}', "name"),
+        ("C:" + BS + "Users" + BS + "someone" + BS + "FilingLens" + BS + "data", "local path"),
+        ("loaded /home/runner/work/data.json", "local path"),
+    ],
+)
+def test_scan_text_finds_private_values(value: str, kind: str) -> None:
+    needles = dd.PrivacyNeedles.from_user_agent(FAKE_UA)
+    found = dd.scan_text("t.c", value, needles)
+    assert kind in {f.kind for f in found}
+    assert all("<MATCH>" in f.sample for f in found)
+
+
+def test_scan_text_ignores_ordinary_filing_text() -> None:
+    needles = dd.PrivacyNeedles.from_user_agent(FAKE_UA)
+    text = (
+        "Our outlook depends on Janet Quixotevich and other executives."
+        + NL
+        + "Changes in interest rates could adversely affect our results of operations."
+    )
+    assert dd.scan_text("risk_factors.text", text, needles) == []
+
+
+def test_scan_masks_the_match_and_keeps_it_on_one_line() -> None:
+    needles = dd.PrivacyNeedles.from_user_agent(FAKE_UA)
+    (finding,) = dd.scan_text("t.c", "before" + NL + "Quixote" + NL + "after", needles)
+    assert "Quixote" not in finding.sample and NL not in finding.sample
+    assert str(finding).startswith("t.c: name: ")

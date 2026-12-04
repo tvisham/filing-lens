@@ -9,10 +9,14 @@ into the demo database (Neon):
 
 1. migrate the local database (so it has `api_snapshots`) and rebuild the snapshots;
 2. `pg_dump` it (custom format) with the PostgreSQL client bundled with `pgserver`;
-3. `CREATE EXTENSION IF NOT EXISTS vector` on the target, then `pg_restore --clean` the dump
+3. restore that dump into a local *staging* database without the `audit_log` rows, scrub it
+   (`review_queue.reviewer`), and scan every text, JSON and array column for the operator's
+   SEC User-Agent, its name words, any email address and local file paths; any match aborts
+   before the demo database is touched;
+4. dump staging, `CREATE EXTENSION IF NOT EXISTS vector` on the target, then `pg_restore --clean`
    in one transaction, skipping the extension's own entries (a hosted database's role may not
    own the extension, and the target creates it itself);
-4. compare row counts table by table and report the database size against Neon's free limit.
+5. compare row counts (staging vs target) and report the size against Neon's free limit.
 
 Connection details go to the PostgreSQL tools as `PG*` environment variables, never as
 command-line arguments, so passwords don't show up in process listings.
@@ -21,6 +25,7 @@ command-line arguments, so passwords don't show up in process listings.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
@@ -33,7 +38,8 @@ from sqlalchemy.engine import make_url
 
 COMPANY_PATH = "/api/companies/{ticker}"
 NEON_FREE_STORAGE_BYTES = 1024**3  # Neon Free: 1 GB per project (checked 2026-12-03)
-DUMP_FILE = Path("data/demo-seed.dump")
+DUMP_FILE = Path("data/demo-seed.dump")  # local, unscrubbed (data/ is gitignored)
+STAGING_DUMP_FILE = Path("data/demo-seed-scrubbed.dump")
 TABLES = (
     "companies",
     "filings",
@@ -132,10 +138,25 @@ def same_database(a: str, b: str) -> bool:
     return (ua.host, ua.port or 5432, ua.database) == (ub.host, ub.port or 5432, ub.database)
 
 
-def restore_list(toc: str) -> str:
+def _data_of(line: str) -> str | None:
+    """The table a `TABLE DATA public <table> <owner>` TOC line loads, else None."""
+    marker = " TABLE DATA public "
+    if marker not in line:
+        return None
+    rest = line.split(marker, 1)[1].split()
+    return rest[0] if rest else None
+
+
+def restore_list(toc: str, exclude_data: Iterable[str] = ()) -> str:
     """pg_restore's table of contents without the extension entries (`EXTENSION`, and the
-    `COMMENT` on it, which only the extension's owner may set)."""
-    return "".join(line for line in toc.splitlines(keepends=True) if " EXTENSION " not in line)
+    `COMMENT` on it, which only the extension's owner may set) and without the rows of
+    `exclude_data` (their tables, indexes and triggers are kept)."""
+    skip = set(exclude_data)
+    return "".join(
+        line
+        for line in toc.splitlines(keepends=True)
+        if " EXTENSION " not in line and _data_of(line) not in skip
+    )
 
 
 def _run(args: list[str], env: Mapping[str, str]) -> str:
@@ -155,11 +176,11 @@ def dump(source_url: str, out: Path) -> None:
     )
 
 
-def restore(dump_file: Path, target_url: str) -> None:
+def restore(dump_file: Path, target_url: str, *, exclude_data: Iterable[str] = ()) -> None:
     env = libpq_env(target_url)
     toc = _run([pg_tool("pg_restore"), "--list", str(dump_file)], env)
     listing = dump_file.with_suffix(".list")
-    listing.write_text(restore_list(toc), encoding="utf-8")
+    listing.write_text(restore_list(toc, exclude_data), encoding="utf-8")
     _run(
         [
             pg_tool("pg_restore"),
@@ -212,3 +233,109 @@ def check(source: Engine, target: Engine) -> SeedCheck:
 def ensure_vector_extension(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+
+
+# -- privacy guard -------------------------------------------------------------------------
+#
+# The demo database is public. The seed restores the local dump into a local *staging*
+# database first, scrubs it there, scans every text column, and only dumps staging to the
+# demo database when the scan is clean. So the demo database never holds unscrubbed data,
+# not even between a restore and a cleanup.
+
+STAGING_DATABASE = "local:filinglens_seed_staging"
+EXCLUDED_DATA = ("audit_log",)  # no endpoint reads it, and it is append-only (can't be scrubbed)
+SCRUB_SQL = ("UPDATE review_queue SET reviewer = NULL WHERE reviewer IS NOT NULL",)
+_BS = chr(92)  # a backslash
+PATH_MARKERS = ("c:" + _BS, "c:/", _BS + "users" + _BS, "/users/", "/home/", "appdata", _BS + "downloads")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.][A-Za-z]{2,}")
+_NOT_NAMES = {
+    "filinglens",
+    "your",
+    "name",
+    "email",
+    "contact",
+    "admin",
+    "the",
+    "and",
+    "app",
+    "bot",
+    "inc",
+    "llc",
+}
+
+
+@dataclass(frozen=True)
+class PrivacyFinding:
+    where: str  # table.column
+    kind: str  # user agent | email address | name | local path
+    sample: str  # context with the match masked
+
+    def __str__(self) -> str:
+        return f"{self.where}: {self.kind}: ...{self.sample}..."
+
+
+@dataclass(frozen=True)
+class PrivacyNeedles:
+    user_agent: str
+    names: tuple[str, ...]
+
+    @classmethod
+    def from_user_agent(cls, user_agent: str) -> PrivacyNeedles:
+        """The SEC User-Agent holds the operator's name and email; both must stay private."""
+        # Words outside the address, plus the letter runs of each address's local part
+        # (`jane.doe42@` -> jane, doe); never the domain, whose words ("outlook") are common.
+        local_parts = " ".join(m.group().split("@")[0] for m in EMAIL.finditer(user_agent))
+        words = re.findall("[A-Za-z]{3,}", EMAIL.sub(" ", user_agent) + " " + local_parts)
+        names = tuple(dict.fromkeys(w.lower() for w in words if w.lower() not in _NOT_NAMES))
+        return cls(user_agent.strip().lower(), names)
+
+
+def _mask(value: str, start: int, end: int) -> str:
+    return (value[max(0, start - 30) : start] + "<MATCH>" + value[end : end + 30]).replace(chr(10), " ")
+
+
+def scan_text(where: str, value: str, needles: PrivacyNeedles) -> list[PrivacyFinding]:
+    low = value.lower()
+    found: list[PrivacyFinding] = []
+    if needles.user_agent and (i := low.find(needles.user_agent)) >= 0:
+        found.append(PrivacyFinding(where, "user agent", _mask(value, i, i + len(needles.user_agent))))
+    for m in EMAIL.finditer(value):  # any address, including the user agent's
+        found.append(PrivacyFinding(where, "email address", _mask(value, m.start(), m.end())))
+    for name in needles.names:
+        for m in re.finditer("(?<![a-z])" + re.escape(name) + "(?![a-z])", low):
+            found.append(PrivacyFinding(where, "name", _mask(value, m.start(), m.end())))
+    for marker in PATH_MARKERS:
+        if (i := low.find(marker)) >= 0:
+            found.append(PrivacyFinding(where, "local path", _mask(value, i, i + len(marker))))
+    return found
+
+
+def text_columns(engine: Engine) -> list[tuple[str, str]]:
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name <> 'alembic_version' "
+                "AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'ARRAY') ORDER BY 1, 2"
+            )
+        ).all()
+    return [(t, c) for t, c in rows]
+
+
+def scan_database(engine: Engine, needles: PrivacyNeedles) -> list[PrivacyFinding]:
+    """Every text, JSON and array column of every table, as text."""
+    found: list[PrivacyFinding] = []
+    with engine.connect() as conn:
+        for table, column in text_columns(engine):  # names come from the catalog, not input
+            values = conn.execute(
+                text(f'SELECT "{column}"::text FROM "{table}" WHERE "{column}" IS NOT NULL')
+            )
+            for (value,) in values:
+                found.extend(scan_text(f"{table}.{column}", value, needles))
+    return found
+
+
+def scrub(engine: Engine) -> None:
+    with engine.begin() as conn:
+        for sql in SCRUB_SQL:
+            conn.execute(text(sql))

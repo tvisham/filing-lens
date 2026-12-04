@@ -67,12 +67,21 @@ pooler. One API instance needs only a handful of connections.
    Remove-Item Env:DEMO_DATABASE_URL
    ```
 
-   You should see steps `1/5` to `5/5`, every table with equal counts (e.g. `risk_factors 1354 -> 1354`,
-   `api_snapshots 25 -> 25`), no `MISMATCH`, and `demo database size: ~64 MB (6% of Neon Free's 1 GB)`.
+   You should see steps `1/6` to `6/6`, `4/6 scrubbed and scanned a staging copy: clean`, every table with
+   equal counts (e.g. `risk_factors 1354 -> 1354`, `api_snapshots 25 -> 25`), no `MISMATCH`, and
+   `demo database size: ~64 MB (6% of Neon Free's 1 GB)`.
 
    What it does: migrates your local database, stores the 25 company snapshots, `pg_dump`s the local
-   database, creates the `vector` extension on Neon, restores in one transaction (all or nothing), and
-   compares row counts table by table. The password goes to `pg_dump`/`pg_restore` as `PGPASSWORD`, never
+   database, and restores it into a local **staging** database (`filinglens_seed_staging`). There it leaves
+   out the `audit_log` rows, clears `review_queue.reviewer`, and scans every text, JSON and array column for
+   your `SEC_USER_AGENT`, the name words in it, any email address and local file paths. Any match stops the
+   seed with the masked matches listed, before Neon is touched. Only a clean staging copy is dumped and
+   restored on Neon in one transaction (all or nothing); row counts are then compared table by table.
+
+   Rehearse first, for free, against a throwaway local database:
+   `uv run filinglens demo seed --target-url local:filinglens_demo_rehearsal --skip-snapshot --yes`.
+   For the name check to mean anything, your local `.env` must hold your real `SEC_USER_AGENT`
+   (the one you will give Render), not the `.env.example` placeholder. The password goes to `pg_dump`/`pg_restore` as `PGPASSWORD`, never
    on a command line.
 
 ## 2. Render: deploy the API
