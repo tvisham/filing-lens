@@ -27,8 +27,18 @@ Thumbs.db
 node_modules/
 .next/
 
+# Deploy / coverage / logs
+.vercel/
+.coverage
+htmlcov/
+*.log
+
 # Eval reports (CI uploads them as artifacts)
 evals/reports/
 
 # SEC bulk archives (several GB)
 data/
+
+CLAUDE.md
+PLAN.md
+web/AGENTS.md
