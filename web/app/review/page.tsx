@@ -108,7 +108,11 @@ export default function ReviewPage() {
       <div className="grid-2" style={{ alignItems: "start" }}>
         <section className="card">
           {items.length === 0 ? (
-            <p className="muted">Nothing here.</p>
+            <p className="muted" style={{ margin: 0 }}>
+              {DEMO_MODE
+                ? "No flagged agent runs: the demo doesn't run the agent, so the queue is empty."
+                : `No ${status === "all" ? "" : `${status} `}items.`}
+            </p>
           ) : (
             <table>
               <thead>

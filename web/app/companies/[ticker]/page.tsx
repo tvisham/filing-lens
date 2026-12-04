@@ -5,7 +5,7 @@ import { QuarterBars } from "@/components/QuarterBars";
 import { Categories, Citations, RiskTable } from "@/components/RiskTable";
 import { ErrorBanner } from "@/components/Status";
 import { api, ApiError, type CompanyDetail, type RiskChange } from "@/lib/api";
-import { edgarCompanyUrl, usd } from "@/lib/format";
+import { edgarCompanyUrl, marketCapLabel, shortDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +54,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
   const { company, filings, financials, risks, changes, prices } = data;
   const counts = Object.fromEntries(filings.counts.map((c) => [c.form, c]));
   const by = (s: string) => changes.changes.filter((c) => c.status === s);
+  const mcap = marketCapLabel(prices);
 
   return (
     <>
@@ -67,9 +68,8 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
             {company.predecessor_ciks.length > 0 && <> · includes predecessor CIK {company.predecessor_ciks.join(", ")}</>}
           </p>
           {data.as_of && (
-            <p className="muted small" style={{ margin: "4px 0 0" }}>
-              Data as of {new Date(data.as_of).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}{" "}
-              (a stored snapshot; SEC is not queried live in the demo).
+            <p className="as-of small" title="A stored snapshot: the demo does not query SEC live.">
+              Data as of {shortDate(data.as_of)} · stored snapshot
             </p>
           )}
         </div>
@@ -95,7 +95,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
 
       <div className="grid-2">
         <section className="card">
-          <QuarterBars title={`Revenue · ${financials.revenue.concept ?? "n/a"}`} quarters={financials.revenue.quarters} />
+          <QuarterBars title="Revenue" concept={financials.revenue.concept} quarters={financials.revenue.quarters} />
           {financials.revenue.warnings.map((w) => (
             <p key={w} className="small muted">
               {w}
@@ -103,7 +103,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
           ))}
         </section>
         <section className="card">
-          <QuarterBars title={`Net income · ${financials.net_income.concept ?? "n/a"}`} quarters={financials.net_income.quarters} />
+          <QuarterBars title="Net income" concept={financials.net_income.concept} quarters={financials.net_income.quarters} />
           {financials.net_income.warnings.map((w) => (
             <p key={w} className="small muted">
               {w}
@@ -116,12 +116,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
       <section className="card">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2>Share price</h2>
-          {prices.status === "available" && prices.market_cap_usd ? (
+          {prices.status === "available" && mcap ? (
             <span className="small">
-              Approx. market cap <strong>{usd(prices.market_cap_usd, 1)}</strong>{" "}
-              <span className="muted">
-                (last close × {prices.shares_outstanding?.toLocaleString("en-US")} shares as of {prices.shares_as_of})
-              </span>
+              <strong>{mcap.value}</strong> <span className="muted">({mcap.basis})</span>
             </span>
           ) : null}
         </div>
@@ -129,9 +126,16 @@ export default async function CompanyPage({ params }: { params: Promise<{ ticker
           <>
             <PriceLine points={prices.closes} />
             <p className="small muted" style={{ marginBottom: 0 }}>
-              {prices.source}. Last trading day {prices.last_trading_day}. Shares outstanding from {prices.shares_source}.
+              {prices.source}. Last trading day {prices.last_trading_day ? shortDate(prices.last_trading_day) : "n/a"}.
+              {prices.shares_source ? ` Shares outstanding from ${prices.shares_source}.` : ""}
               Market data for context only: FilingLens does not give ratings, recommendations or price targets.
             </p>
+            {!mcap && (
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                Market cap not shown: the latest filing reports no single shares-outstanding figure (for example,
+                several share classes).
+              </p>
+            )}
           </>
         ) : (
           <p className="muted">{prices.message}</p>

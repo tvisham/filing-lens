@@ -31,8 +31,8 @@ export function ThemeToggle() {
 
   return (
     <label className="small" style={{ display: "flex", alignItems: "center", gap: 6, margin: 0 }}>
-      Theme
-      <select value={theme} onChange={(e) => setTheme(e.target.value as Theme)} style={{ width: "auto" }}>
+      <span className="theme-label">Theme</span>
+      <select value={theme} aria-label="Theme" onChange={(e) => setTheme(e.target.value as Theme)} style={{ width: "auto" }}>
         <option value="system">System</option>
         <option value="light">Light</option>
         <option value="dark">Dark</option>

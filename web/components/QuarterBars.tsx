@@ -10,7 +10,18 @@ const PAD = { top: 22, right: 8, bottom: 28, left: 56 };
 
 /** One measure per chart (no dual axes). The latest `highlight` quarters are emphasised
  * and direct-labelled; older ones use a lighter step of the same hue. */
-export function QuarterBars({ title, quarters, highlight = 2 }: { title: string; quarters: QuarterValue[]; highlight?: number }) {
+export function QuarterBars({
+  title,
+  concept,
+  quarters,
+  highlight = 2,
+}: {
+  title: string;
+  /** The XBRL concept, shown on its own line (long names such as RevenueFromContractWith... must wrap). */
+  concept?: string | null;
+  quarters: QuarterValue[];
+  highlight?: number;
+}) {
   const [hover, setHover] = useState<number | null>(null);
   if (quarters.length === 0) return <p className="muted">No quarterly data.</p>;
 
@@ -29,7 +40,8 @@ export function QuarterBars({ title, quarters, highlight = 2 }: { title: string;
   return (
     <figure className="chart" style={{ margin: 0 }}>
       <figcaption>
-        <h3>{title}</h3>
+        <h3 style={concept ? { marginBottom: 2 } : undefined}>{title}</h3>
+        {concept && <p className="small muted mono concept">{concept}</p>}
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${title}, last ${quarters.length} fiscal quarters`}>
         {ticks.map((t) => (

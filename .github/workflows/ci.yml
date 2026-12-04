@@ -74,6 +74,7 @@ jobs:
       - run: npm ci
       - run: npm run gen:api && git diff --exit-code lib/api-types.ts  # client matches web/openapi.json
       - run: npm run typecheck
+      - run: npm test  # node --test: risk table columns, formatting helpers
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"

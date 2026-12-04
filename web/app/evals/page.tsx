@@ -1,6 +1,63 @@
 import { MetricTrend, type TrendPoint } from "@/components/MetricTrend";
 import { ErrorBanner, Status } from "@/components/Status";
 import { api, type EvalRunDetail, type EvalRunSummary } from "@/lib/api";
+import { caseDetailLines, evalCost } from "@/lib/format";
+
+type Case = EvalRunDetail["failed_cases"][number];
+type Metric = EvalRunDetail["metrics"][number];
+
+/** Flagged cases grouped by the metric they belong to (a case's metric may be a prefix of the
+ * metric's name, e.g. silver_category -> silver_category_agreement). Report-only metrics have
+ * no threshold and never fail the gate. */
+function groupCases(cases: Case[], metrics: Metric[]) {
+  const groups = new Map<string, { metric: Metric | undefined; cases: Case[] }>();
+  for (const c of cases) {
+    const m = metrics.find((x) => x.metric === c.metric) ?? metrics.find((x) => x.metric.startsWith(c.metric));
+    const key = m?.metric ?? c.metric;
+    const g = groups.get(key) ?? { metric: m, cases: [] };
+    g.cases.push(c);
+    groups.set(key, g);
+  }
+  return [...groups].map(([name, g]) => ({
+    name,
+    cases: g.cases,
+    reportOnly: g.metric !== undefined && Object.keys(g.metric.threshold).length === 0,
+  }));
+}
+
+function CaseTable({ cases }: { cases: Case[] }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Case</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {cases.map((c) => (
+            <tr key={`${c.metric}-${c.case_id}`}>
+              <td className="mono" style={{ whiteSpace: "nowrap" }}>
+                {c.case_id}
+              </td>
+              <td className="small">
+                <dl className="case-lines">
+                  {caseDetailLines(c.details).map(([k, v]) => (
+                    <div key={k} style={{ display: "contents" }}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +100,7 @@ export default async function EvalsPage({ searchParams }: { searchParams: Promis
             </h2>
             <span className="row">
               Gate: <Status passed={detail.passed} />
-              <span className="muted small">cost ${detail.cost_usd.toFixed(4)}</span>
+              <span className="muted small">cost {evalCost(detail.cost_usd)}</span>
             </span>
           </div>
           <div className="table-wrap">
@@ -76,32 +133,33 @@ export default async function EvalsPage({ searchParams }: { searchParams: Promis
               </tbody>
             </table>
           </div>
-          <h3 style={{ marginTop: 16 }}>Failed cases ({detail.failed_cases.length})</h3>
+          <h3 style={{ marginTop: 16 }}>Flagged cases ({detail.failed_cases.length})</h3>
           {detail.failed_cases.length === 0 ? (
             <p className="muted small">None.</p>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Case</th>
-                    <th>Metric</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.failed_cases.map((c) => (
-                    <tr key={`${c.metric}-${c.case_id}`}>
-                      <td className="mono">{c.case_id}</td>
-                      <td>{c.metric}</td>
-                      <td className="small mono" style={{ whiteSpace: "pre-wrap" }}>
-                        {JSON.stringify(c.details, null, 1).slice(0, 600)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <p className="small muted">
+                A metric can pass while single cases fall below its bar. Report-only metrics have no threshold and
+                never fail the gate.
+              </p>
+              {groupCases(detail.failed_cases, detail.metrics).map((g) => (
+                <details key={g.name} open={!g.reportOnly}>
+                  <summary>
+                    {g.reportOnly ? (
+                      <>
+                        {g.name.startsWith("silver") ? "Disagreements with filer headings" : "Report-only cases"} ·{" "}
+                        <span className="mono">{g.name}</span> ({g.cases.length}, report-only)
+                      </>
+                    ) : (
+                      <>
+                        Below the per-case bar · <span className="mono">{g.name}</span> ({g.cases.length})
+                      </>
+                    )}
+                  </summary>
+                  <CaseTable cases={g.cases} />
+                </details>
+              ))}
+            </>
           )}
         </section>
       )}
