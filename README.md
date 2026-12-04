@@ -2,16 +2,16 @@
 
 **FilingLens reads the reports large US companies file with the SEC, pulls out their exact revenue and profit, and summarizes the risks they disclose, linking every claim to the filing text it came from.**
 
-**Live demo:** <URL> · read-only, no login. The free server sleeps when idle, so the first page may take ~30 s to wake up.
+**Live demo:** https://filinglens-jet.vercel.app · read-only, no login. The free server sleeps when idle, so the first page may take up to a minute to wake up.
 
-![Demo: a company page, opening a cited risk factor, and the eval dashboard](docs/img/demo.gif)
+<!-- Demo GIF goes here: docs/img/demo.gif (a company page, opening a cited risk factor, and the eval dashboard) -->
 
 ## At a glance
 
 - **25 companies** across 5 sectors (tech, financials, healthcare, energy, consumer), picked for awkward fiscal years and revenue tags.
 - **1,354 risk factors** split out of 50 annual reports (each company's latest two 10-Ks), embedded and compared year over year: 315 changed, 22 new, 16 removed, 343 unchanged.
 - **100 / 100** quarterly revenue and net-income values re-found exactly in SEC's raw XBRL data, including 12 fourth quarters the companies never report directly. **40 / 40** values hand-checked against the filings.
-- **229 tests** (208 offline, 7 database, 14 against the live SEC API), ruff and mypy `--strict`; CI on every pull request and push to `main`.
+- **280 Python tests** (258 offline, 8 database, 14 against the live SEC API) and 8 web unit tests, ruff and mypy `--strict`; CI on every pull request and push to `main`.
 - **Eval gate: passed** on the latest smoke run over all 25 companies, at a cost of $0.00.
 
 | Layer | Stack |
@@ -20,7 +20,7 @@
 | AI | MCP server (official Python SDK), Claude Agent SDK, Anthropic API |
 | Frontend | Next.js 16, TypeScript, typed client generated from the OpenAPI schema |
 | Tooling | uv, ruff, mypy, pytest, GitHub Actions, Docker |
-| Demo hosting | Vercel (web), Render (API), Neon (Postgres) |
+| Demo hosting | Vercel (web), Render (API), Neon (Postgres): [docs/deploy-free.md](docs/deploy-free.md) |
 
 ## How it works
 
@@ -125,7 +125,7 @@ uv run pytest                                # offline tests
 $env:RUN_LIVE=1; uv run pytest tests/live    # real SEC API (free)
 $env:TEST_DATABASE_URL="local:filinglens_test"; uv run pytest tests/db   # resets that database
 uv run ruff check . ; uv run ruff format --check . ; uv run mypy
-cd web; npm run typecheck; npm run build
+cd web; npm run typecheck; npm test; npm run build
 ```
 
 Paid commands (Claude classification, agent scenarios, the full eval suite) and everything else: [docs/cli.md](docs/cli.md). Docker images: [`Dockerfile`](Dockerfile), [`web/Dockerfile`](web/Dockerfile). Azure runbook: [docs/deploy-azure.md](docs/deploy-azure.md).
