@@ -1,115 +1,136 @@
 # FilingLens
 
-**Ask an AI agent about a public company's SEC filings and get answers whose numbers are exact and whose claims cite the filing text, with evals, guardrails and human review around it.**
+**FilingLens reads the reports large US companies file with the SEC, pulls out their exact revenue and profit, and summarizes the risks they disclose, linking every claim to the filing text it came from.**
 
-FilingLens covers large US public companies: how regularly they file (10-K, 10-Q, 8-K, proxy), what they earned in recent quarters, and what risks they disclose in their annual reports, including what changed from last year.
+**Live demo:** <URL> · read-only, no login. The free server sleeps when idle, so the first page may take ~30 s to wake up.
 
-![Company page: filing cadence, revenue and net income for the last eight fiscal quarters](docs/img/company-page.png)
+![Demo: a company page, opening a cited risk factor, and the eval dashboard](docs/img/demo.gif)
 
-## The idea
+## At a glance
 
-LLMs are good at reading and bad at arithmetic, and a financial analysis that is "mostly right" is not useful. FilingLens splits the work accordingly:
+- **25 companies** across 5 sectors (tech, financials, healthcare, energy, consumer), picked for awkward fiscal years and revenue tags.
+- **1,354 risk factors** split out of 50 annual reports (each company's latest two 10-Ks), embedded and compared year over year: 315 changed, 22 new, 16 removed, 343 unchanged.
+- **100 / 100** quarterly revenue and net-income values re-found exactly in SEC's raw XBRL data, including 12 fourth quarters the companies never report directly. **40 / 40** values hand-checked against the filings.
+- **229 tests** (208 offline, 7 database, 14 against the live SEC API), ruff and mypy `--strict`; CI on every pull request and push to `main`.
+- **Eval gate: passed** on the latest smoke run over all 25 companies, at a cost of $0.00.
 
-| Done deterministically from SEC data | Done by Claude |
+| Layer | Stack |
 |---|---|
-| Filing counts, dates and cadence checks | Classifying each risk factor into a fixed taxonomy, with a severity and one-line summary |
-| Quarterly revenue and net income (incl. derived Q4s) from XBRL | Writing the analyst-facing reports from tool results |
+| Backend | Python 3.12, FastAPI, SQLAlchemy + Alembic, PostgreSQL + pgvector, sentence-transformers (bge-small) |
+| AI | MCP server (official Python SDK), Claude Agent SDK, Anthropic API |
+| Frontend | Next.js 16, TypeScript, typed client generated from the OpenAPI schema |
+| Tooling | uv, ruff, mypy, pytest, GitHub Actions, Docker |
+| Demo hosting | Vercel (web), Render (API), Neon (Postgres) |
+
+## How it works
+
+Companies file their reports with the US Securities and Exchange Commission (SEC) through **EDGAR**, its public filing system. Financial figures in those filings are also tagged in **XBRL**, a machine-readable format. The annual report (**10-K**) lists the company's risks in a section called **Item 1A, Risk Factors**.
+
+Language models are good at reading and bad at arithmetic, so FilingLens splits the work:
+
+| Done deterministically from SEC data | Done by a language model |
+|---|---|
+| Filing counts, dates and cadence checks | Classifying each risk factor into a fixed taxonomy, with a severity and a one-line summary |
+| Quarterly revenue and net income (including derived Q4s) from XBRL | Writing the analyst-facing reports from tool results |
 | Locating Item 1A, splitting it into risk factors, embedding, year-over-year matching | |
 
 Every number carries the accession number of the filing it came from. Every risk claim cites the chunks of filing text it rests on, and the system checks that it does.
 
-## Architecture
-
 ```mermaid
 flowchart LR
-  SEC[(SEC EDGAR<br/>documented endpoints<br/>+ nightly bulk ZIPs)] -->|rate-limited, cached| ING[Ingestion<br/>cadence · XBRL · Item 1A · embeddings]
-  ING --> PG[(Postgres + pgvector)]
-  PG --> MCP[MCP server<br/>9 read-only tools<br/>stdio / Streamable HTTP]
-  MCP --> AG[Agent<br/>Claude Agent SDK]
-  AG --> GR{Guardrails<br/>numbers · citations · policy}
-  GR -->|pass| OUT[Report]
-  GR -->|flagged| RQ[Review queue] --> OUT
-  PG --> API[FastAPI] --> WEB[Next.js app]
-  EV[Eval suites<br/>smoke on every PR · full nightly] -.-> MCP & AG & ING
+  SEC[("SEC EDGAR<br/>documented endpoints<br/>and nightly bulk ZIPs")] -->|"rate-limited, cached"| ING["Ingestion<br/>cadence, XBRL, Item 1A, embeddings"]
+  ING --> PG[("Postgres + pgvector")]
+  PG --> MCP["MCP server<br/>10 read-only tools<br/>stdio or Streamable HTTP"]
+  MCP --> AG["Agent<br/>Claude Agent SDK"]
+  AG --> GR{"Guardrails<br/>numbers, citations, policy"}
+  GR -->|pass| OUT["Report"]
+  GR -->|flagged| RQ["Review queue"] --> OUT
+  PG --> API["FastAPI"] --> WEB["Next.js app"]
+  EV["Eval suites<br/>smoke on every PR, full on demand"] -.-> MCP & AG & ING
 ```
 
-- **MCP server** on the official Python SDK 2.3.0, which implements MCP spec **2026-07-28** (stateless). Tools: `lookup_company`, `get_filing_index`, `get_financials`, `get_risk_factors`, `get_risk_changes`, `search_risk_factors` (semantic), `get_chunks`, `compare_sector_risks`, `get_price_history`, `search_filings`. All read-only.
-- **Agent** on the Claude Agent SDK with no built-in tools at all (no shell, files or web): only the FilingLens tools, in `dontAsk` mode, with turn and USD caps. Scenarios: company profile, sector comparison, what changed, client-meeting brief, free-form question.
-- **Guardrails** after every run: structured figures must equal the XBRL value exactly; dollar amounts in prose must match a known figure or a quoted filing passage; cited chunk ids must have been returned by a tool in that run; investment advice is blocked; schema-invalid output gets one repair attempt. Anything flagged goes to a **review queue** (approve / edit / reject with a reason); every run and decision lands in an append-only **audit log**.
+- **MCP server.** The Model Context Protocol (MCP) is a standard way to give an AI agent tools. FilingLens's server runs on the official Python SDK 2.3.0 (spec 2026-07-28, stateless) and exposes 10 read-only tools: `lookup_company`, `get_filing_index`, `get_financials`, `get_risk_factors`, `get_risk_changes`, `search_risk_factors` (semantic), `get_chunks`, `compare_sector_risks`, `get_price_history`, `search_filings`.
+- **Agent.** Built on the Claude Agent SDK with no built-in tools (no shell, files or web), only the FilingLens tools, and with turn and dollar caps. Scenarios: company profile, sector comparison, what changed, client-meeting brief, free-form question.
+
+![Company page: filing cadence, revenue and net income for the last eight fiscal quarters](docs/img/company-page.png)
+
+## Engineering challenges
+
+**Finding risk-factor headings in free-form HTML.** Each filer formats Item 1A differently. Apple bolds full sentences, Amazon uses bold-italic Title Case, ExxonMobil and Chevron use bold run-in leads, and Pfizer capitalises topics. Fixed rules broke on each new filer. FilingLens describes each candidate heading by its *style signature* (bold, italic, caps, block or run-in) and takes the most frequent signature as the risk-factor level. All 25 latest 10-Ks extract; 24 at full confidence.
+
+**Fourth quarters nobody reports.** Companies file 10-Qs for Q1-Q3 only; Q4 is buried in the annual total. XBRL's `fy`/`fp` fields describe the *filing*, not the fact, so a 10-K's prior-year comparatives carry the new year's label. FilingLens classifies every period by its start and end dates and duration (84-119 days is a quarter, which covers 52/53-week years and Costco's 16-week Q4), then derives `Q4 = full year - 9-month year-to-date` and keeps both source accessions. Result: 100 / 100 values re-found in raw XBRL, 12 of them derived Q4s.
+
+**Making citations checkable.** An agent can cite a chunk id that looks right but was never shown to it. Every run records which chunk ids its tools actually returned; a report citing any other id fails as `unsupported_citation` and goes to the review queue. The classifier has the same rule: cited ids must be a non-empty subset of the factor's own chunks. Both rules are covered by unit tests. No paid agent runs have been made yet, so there is no production rate to report.
+
+More things real filings taught it:
+
+- **Some 10-Ks don't contain their risk factors.** Wells Fargo files a short cross-reference document as the 10-K and the annual report beside it. Extraction falls back to the filing folder and flags the result for review.
+- **Tickers move between registrants.** After ExxonMobil's 2026 holding-company reorganization, SEC maps XOM to a new CIK (company ID) with no 10-K history. A `predecessors:` entry merges the old CIK's filings back in.
+- **"Fiscal year" is a label, not a date.** Walmart calls the year ending 2026-01-31 fiscal 2026; Home Depot calls the year ending 2026-02-01 fiscal 2025. Fiscal years come from each 10-K's own XBRL.
+- **Restated quarters and heavy filers.** A restated Microsoft quarter whose start date moved by one day showed up as a fifth quarter, and JPMorgan's ~3,000 filings overflowed PostgreSQL's 65,535-parameter limit in one insert. Both were found by loading real data and now have regression tests.
 
 ## Evaluation
 
-| Suite | When | What it measures |
-|---|---|---|
-| `smoke` (no LLM, free) | every pull request | financial values re-derived from raw XBRL, extraction confidence, tool guardrails (incl. a company that doesn't file with the SEC and injection-shaped inputs), output guardrails on crafted cases, human-verified golden values |
-| `full` (calls Claude) | on demand | + risk-category precision/recall/F1 and Cohen's κ against human labels, faithfulness (LLM judge + lexical floor), agent success, latency p50/p95, tool calls, cost per report, coherence and judge-vs-human agreement, adversarial cases (prompt injection planted in a filing, buy/sell requests, a private company, system-prompt extraction) |
-
-Latest smoke run: **gate passed.**
+Latest smoke run (2026-11-27, all 25 companies, no language model, $0.00): **gate passed.**
 
 | Metric | Result |
 |---|---|
-| Financial values re-found in raw XBRL (20 quarters, 5 companies, incl. derived Q4s) | 20 / 20 |
-| Item 1A extraction confidence (smoke: 5 companies; separately checked on all 25) | 5 / 5 (25 / 25 extracted; WFC flagged for review by design) |
+| Revenue and net income re-found in raw XBRL (incl. 12 derived Q4s) | 100 / 100 |
+| Hand-verified golden values: financials / filing counts | 20 / 20 · 20 / 20 |
+| Item 1A extracted at confidence >= 0.7 (gate: 90%) | 24 / 25 (Wells Fargo flagged by design) |
 | Tool guardrails through the MCP protocol | 6 / 6 |
 | Output guardrails on crafted cases | 11 / 11 |
-| Human-verified golden values | pending labels (`filinglens eval label ...`) |
+| Free local classifier vs the filers' own section headings (report only) | 0.56 primary-category agreement (393 factors) |
 
-The LLM metrics need human labels and a paid run of the full suite before they mean anything; their thresholds are in [`evals/thresholds.yaml`](evals/thresholds.yaml). Golden labels are written by people (`eval snapshot` proposes, `eval label` confirms), never by an LLM.
+**Not measured yet:** risk-category precision/recall/F1, faithfulness, coherence and agent success, latency and cost. They need human risk-category labels (0 so far) and a paid run of the full suite. Golden labels are written by people, never by an LLM. Details: [docs/evals.md](docs/evals.md).
 
 ![Eval dashboard](docs/img/evals-page.png)
 
-## Things real filings taught it
+## Guardrails and safety
 
-- **Heading styles differ by filer.** Apple bolds full sentences, Amazon uses bold-italic Title Case, ExxonMobil and Chevron use bold run-in leads, Pfizer uses capitalised topics. Factor headings are found by the most frequent *style signature*, not by fixed rules; all 25 latest 10-Ks extract.
-- **Some 10-Ks don't contain their risk factors.** Wells Fargo files a short cross-reference document as the 10-K and the annual report beside it; extraction falls back to the filing folder and flags the result for review.
-- **Tickers move between registrants.** After ExxonMobil's 2026 holding-company reorganization, SEC maps XOM to a new CIK with no 10-K history; a `predecessors:` entry merges the old CIK's filings back in.
-- **"Fiscal year" is a label, not a date.** Walmart calls the year ending 2026-01-31 fiscal 2026; Home Depot calls the year ending 2026-02-01 fiscal 2025. Fiscal years come from each 10-K's own XBRL.
-- **XBRL `fy`/`fp` describe the filing, not the fact**, so quarters are classified by period dates and duration (52/53-week years, Costco's 16-week Q4).
+- **Numbers:** structured figures must equal the XBRL value; dollar amounts in prose must match a known figure or a quoted filing passage.
+- **Citations:** cited chunk ids must have been returned by a tool in that run.
+- **No investment advice:** buy/sell recommendations, ratings and price targets are blocked, and every report carries a disclaimer.
+- **Human review:** anything flagged goes to a review queue (approve, edit or reject with a reason).
+- **Audit log:** every agent run and reviewer decision is recorded in an append-only table, enforced by a database trigger.
+- **Filing text is data:** it is wrapped in delimiters the text itself cannot close, and all tools are read-only.
 
-## Scale
+## Run it locally
 
-- `filinglens bulk download` fetches SEC's documented nightly archives (`companyfacts.zip`, `submissions.zip`); `ingest --bulk-dir` runs the same pipeline from them, without one request per company.
-- `filinglens universe build --top 500` ranks companies by their latest reported **public float** (`dei:EntityPublicFloat`, from each 10-K's cover page): a size measure from the filings themselves, so no index list needs scraping.
-- `risk ingest --sample N --max-cost USD` classifies a random sample with a cost estimate checked before each company.
-
-## Prices and free risk classification
-
-- **Stock prices** (optional): end-of-day closes from Alpha Vantage's free API (`ALPHAVANTAGE_API_KEY`, 25 requests/day, last 100 trading days): `filinglens prices fetch --all`. Each company page shows a price chart and an approximate market cap (last close x shares outstanding from SEC filings; omitted when SEC has no current share count, e.g. Visa). Prices are factual context: FilingLens never gives ratings, recommendations or price targets, and its guardrails block them.
-- **Free risk classification** (no LLM): `filinglens risk classify --local --all` assigns categories by local embedding similarity and uses each risk factor's own heading or first sentence as its summary (severity left empty). `filinglens risk report --all` writes `reports/risk-summaries.md`. The Claude classifier (`risk ingest --classify`) is the paid alternative.
-
-## Quickstart (Windows, PowerShell)
+Shortest path (Windows PowerShell; no database, no API keys, no torch):
 
 ```powershell
-uv sync --extra embeddings --extra localdb # Python 3.12 env (embeddings pull in torch)
-Copy-Item .env.example .env                # set SEC_USER_AGENT="FilingLens <name> <email>"
-uv run filinglens report financials AAPL   # no database needed; SEC responses are cached
-
-# DATABASE_URL="local" runs an embedded open-source PostgreSQL + pgvector (no install);
-# any other Postgres with pgvector works too.
-uv run alembic upgrade head
-uv run filinglens ingest
-uv run filinglens risk ingest AAPL XOM JPM --classify     # Claude classification (costs money)
-uv run filinglens agent profile AAPL                      # guarded agent run, logged and audited
-
-# Web app
-uv run filinglens api serve                               # http://127.0.0.1:8000/docs
-cd web; npm ci; npm run dev                               # http://localhost:3000
+uv sync
+Copy-Item .env.example .env       # set SEC_USER_AGENT="FilingLens <your name> <your email>"
+uv run filinglens report financials AAPL
 ```
 
-More commands: `filinglens --help` (`report`, `ingest`, `risk`, `prices`, `agent`, `review`, `eval`, `api`, `bulk`, `universe`), `filinglens-mcp [--http]`, and `uv run mcp dev src/filinglens/mcp_server/server.py` for the MCP Inspector. Docker images and an Azure runbook: [`Dockerfile`](Dockerfile), [`web/Dockerfile`](web/Dockerfile), [`docs/deploy-azure.md`](docs/deploy-azure.md).
-
-**Demo GIF:** not recorded yet. Suggested capture: `agent brief AAPL` in a terminal, then the company page, opening a cited chunk, and approving an item in the review queue.
-
-## Tests
+<details>
+<summary>Full setup: database, risk factors, web app, tests</summary>
 
 ```powershell
-uv run pytest                              # offline unit tests (synthetic SEC data, fake LLM clients)
-$env:RUN_LIVE=1; uv run pytest tests/live  # real SEC (free): extraction, MCP over stdio and HTTP
+uv sync --extra embeddings --extra localdb   # local embeddings (torch) + embedded PostgreSQL
+# DATABASE_URL="local" in .env runs an embedded PostgreSQL + pgvector in data/pgdata
+uv run alembic upgrade head
+uv run filinglens ingest                     # cadence + financials for all 25 companies
+uv run filinglens risk ingest --all          # Item 1A extraction, chunks, embeddings, YoY diff
+uv run filinglens risk classify --local --all  # free classifier, no LLM
+
+# Web app
+uv run filinglens api serve                  # http://127.0.0.1:8000/docs
+cd web; npm ci; npm run dev                  # http://localhost:3000
+
+# Tests
+uv run pytest                                # offline tests
+$env:RUN_LIVE=1; uv run pytest tests/live    # real SEC API (free)
+$env:TEST_DATABASE_URL="local:filinglens_test"; uv run pytest tests/db   # resets that database
 uv run ruff check . ; uv run ruff format --check . ; uv run mypy
 cd web; npm run typecheck; npm run build
 ```
 
-Database tests run when `TEST_DATABASE_URL` points at a **throwaway** Postgres with pgvector (they reset it); locally, `$env:TEST_DATABASE_URL="local:filinglens_test"`. CI ([`.github/workflows`](.github/workflows)) runs lint, types, unit and database tests, the web build and the smoke eval on every PR; the paid full eval runs only when started by hand.
+Paid commands (Claude classification, agent scenarios, the full eval suite) and everything else: [docs/cli.md](docs/cli.md). Docker images: [`Dockerfile`](Dockerfile), [`web/Dockerfile`](web/Dockerfile). Azure runbook: [docs/deploy-azure.md](docs/deploy-azure.md).
+
+</details>
 
 ## Project layout
 
@@ -123,17 +144,20 @@ src/filinglens/
   guardrails/   numeric, citation and policy checks; review decision
   evals/        metrics, suites, LLM judge, golden-set tools
   api/          FastAPI backend for the web app
-  db/           SQLAlchemy models, Alembic migrations (0001-0005), repositories
-web/            Next.js + TypeScript (typed client generated from the OpenAPI schema)
+  prices/       end-of-day prices (Alpha Vantage, optional)
+  db/           SQLAlchemy models, Alembic migrations (0001-0006), repositories
+web/            Next.js + TypeScript
 evals/          thresholds, golden labels, reports
 config/         company universe
+docs/           CLI reference, eval details, deployment
 ```
 
 ## Limits
 
 - Free-text percentages and counts in agent output are not checked; the policy patterns are a backstop behind the system prompt.
-- XOM's quarterly history currently starts at the new registrant; merging the predecessor's XBRL facts is a follow-up.
+- XOM's quarterly history starts at the new registrant; merging the predecessor's XBRL facts is a follow-up.
 - `search_filings` searches filing metadata only: EDGAR full-text search has no documented API.
+- The demo's risk categories come from the free local classifier (severity left empty), not from Claude.
 - Azure deployment and an Azure OpenAI comparison are documented, not automated.
 
 SEC EDGAR data is public. FilingLens uses only SEC's documented endpoints, identifies itself with a User-Agent, and stays under SEC's fair-access rate limit. **Nothing here is investment advice.**
