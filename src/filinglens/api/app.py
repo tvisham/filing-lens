@@ -59,6 +59,8 @@ class CompanyDetail(BaseModel):
     risks: RiskFactorsResult
     changes: RiskChangesResult
     prices: PriceHistoryResult
+    # Set when the response is a stored demo snapshot: when it was computed (ISO 8601).
+    as_of: str | None = None
 
 
 class ChunkDetail(ChunkOut):
@@ -227,8 +229,29 @@ def create_app(
             else []
         )
 
+    def company_snapshot(ticker: str, b: Backend) -> CompanyDetail:
+        """Demo mode: the stored response (`filinglens demo snapshot`); never calls SEC."""
+        from pydantic import ValidationError
+
+        from filinglens.db.models import ApiSnapshot
+        from filinglens.db.session import session_scope
+        from filinglens.demo_data import company_path
+
+        with session_scope(engine_of(b)) as session:
+            row = session.get(ApiSnapshot, company_path(ticker))
+            if row is None:
+                raise HTTPException(status_code=404, detail=f"{ticker.upper()} is not in the demo data")
+            try:
+                return CompanyDetail.model_validate(row.body | {"as_of": row.created_at.isoformat()})
+            except ValidationError as exc:  # stored before an API schema change
+                raise HTTPException(
+                    status_code=503, detail="the demo snapshot is out of date: re-run `filinglens demo seed`"
+                ) from exc
+
     @app.get("/api/companies/{ticker}")
     def company(ticker: TickerPath, b: BackendDep) -> CompanyDetail:
+        if demo_mode:
+            return company_snapshot(ticker, b)
         ctx = b.ctx
         try:
             info = tools.lookup_company(ctx, ticker)

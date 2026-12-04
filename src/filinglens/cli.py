@@ -858,6 +858,92 @@ def api_openapi(out: Path) -> None:
 
 
 @main.group()
+def demo() -> None:
+    """The public read-only demo: API snapshots and the database seed (free: no LLM calls)."""
+
+
+def _snapshot_local() -> int:
+    """Store the live company endpoint's response for every company in DATABASE_URL."""
+    from fastapi.testclient import TestClient
+
+    from filinglens.api.app import Backend, create_app
+    from filinglens.db.session import make_engine
+    from filinglens.demo_data import build_snapshots, store_snapshots
+    from filinglens.mcp_server.server import default_context
+    from filinglens.settings import get_database_url
+
+    engine = make_engine(get_database_url())
+    live = create_app(Backend(default_context, engine), demo_mode=False)  # even if DEMO_MODE is set here
+    with TestClient(live) as client:
+        tickers = [c["ticker"] for c in client.get("/api/companies").json()]
+        bodies = build_snapshots(client.get, tickers)
+    store_snapshots(engine, bodies)
+    return len(bodies)
+
+
+@demo.command("snapshot")
+def demo_snapshot() -> None:
+    """Store every company page's API response in api_snapshots (reads SEC through the cache)."""
+    click.echo(f"stored {_snapshot_local()} company snapshots")
+
+
+@demo.command("seed")
+@click.option(
+    "--target-url",
+    envvar="DEMO_DATABASE_URL",
+    required=True,
+    help="The demo database (Neon). Defaults to $DEMO_DATABASE_URL; use the variable so the "
+    "password stays out of your shell history.",
+)
+@click.option("--skip-snapshot", is_flag=True, help="Reuse the snapshots already stored locally.")
+@click.option("--yes", is_flag=True, help="Don't ask before replacing the target's tables.")
+def demo_seed(target_url: str, skip_snapshot: bool, yes: bool) -> None:
+    """Copy the local database (DATABASE_URL) into the demo database, then verify it."""
+    from alembic import command as alembic_command
+    from alembic.config import Config
+
+    from filinglens import demo_data as dd
+    from filinglens.db.localdb import resolve
+    from filinglens.db.session import make_engine
+    from filinglens.settings import get_database_url
+
+    source_url, target = get_database_url(), resolve(target_url)
+    if dd.same_database(source_url, target):
+        raise click.ClickException("the target is the source database")
+    if not yes:
+        click.confirm(
+            f"Replace every FilingLens table in {dd.describe(target)} "
+            f"with a copy of {dd.describe(source_url)}?",
+            abort=True,
+        )
+    try:
+        click.echo("1/5 migrating the local database")
+        alembic_command.upgrade(Config("alembic.ini"), "head")
+        if skip_snapshot:
+            click.echo("2/5 snapshots: skipped (--skip-snapshot)")
+        else:
+            click.echo(f"2/5 stored {_snapshot_local()} company snapshots")
+        dd.dump(source_url, dd.DUMP_FILE)
+        click.echo(f"3/5 dumped to {dd.DUMP_FILE} ({dd.DUMP_FILE.stat().st_size / 1e6:.1f} MB)")
+        target_engine = make_engine(target)
+        dd.ensure_vector_extension(target_engine)
+        dd.restore(dd.DUMP_FILE, target)
+        click.echo(f"4/5 restored into {dd.describe(target)}")
+        result = dd.check(make_engine(source_url), target_engine)
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo("5/5 rows (local -> demo):")
+    for table, (a, b) in result.counts.items():
+        click.echo(f"  {table:<18} {a:>8} -> {b:>8}{'' if a == b else '   MISMATCH'}")
+    click.echo(
+        f"demo database size: {result.target_bytes / 1e6:.0f} MB "
+        f"({result.share_of_free_storage:.0%} of Neon Free's 1 GB per project)"
+    )
+    if result.mismatched:
+        raise click.ClickException(f"row counts differ: {', '.join(result.mismatched)}")
+
+
+@main.group()
 def bulk() -> None:
     """SEC's nightly bulk archives (companyfacts.zip, submissions.zip) for large universes."""
 

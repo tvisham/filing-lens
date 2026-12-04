@@ -189,6 +189,8 @@ export interface components {
             risks: components["schemas"]["RiskFactorsResult"];
             changes: components["schemas"]["RiskChangesResult"];
             prices: components["schemas"]["PriceHistoryResult"];
+            /** As Of */
+            as_of?: string | null;
         };
         /** CompanyInfo */
         CompanyInfo: {

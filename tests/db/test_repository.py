@@ -7,7 +7,7 @@ Neon database you use for development.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -374,3 +374,33 @@ def test_prices_round_trip(migrated: str) -> None:
     with session_scope(engine) as session:
         latest = load_prices(session, "0000000001", 5)
     assert [b.close for b in latest] == [Decimal(115 + i) for i in range(5)]
+
+
+def test_demo_serves_stored_company_snapshots(migrated: str) -> None:
+    from fastapi.testclient import TestClient
+    from sqlalchemy import text
+
+    from filinglens.api.app import Backend, create_app
+    from filinglens.demo_data import check, row_counts, store_snapshots
+
+    body = load_fixture("company_detail_exmp.json")  # a real response from the live endpoint
+    engine = make_engine(migrated)
+    store_snapshots(engine, {"/api/companies/EXMP": body, "/api/companies/OLD": body})
+    store_snapshots(engine, {"/api/companies/EXMP": body})  # replaces the whole set
+    assert row_counts(engine, ["api_snapshots"]) == {"api_snapshots": 1}
+
+    api = TestClient(create_app(Backend(lambda: None, engine), demo_mode=True))  # type: ignore[arg-type, return-value]
+    served = api.get("/api/companies/exmp")
+    assert served.status_code == 200
+    got = served.json()
+    as_of = datetime.fromisoformat(got["as_of"])  # timezone-aware (timestamptz)
+    assert timedelta(0) <= datetime.now(UTC) - as_of < timedelta(minutes=5)
+    assert {k: v for k, v in got.items() if k != "as_of"} == {k: v for k, v in body.items() if k != "as_of"}
+    assert api.get("/api/companies/OLD").status_code == 404  # not in the demo data; no SEC fallback
+
+    with engine.begin() as conn:  # a snapshot stored before an API schema change
+        conn.execute(text("UPDATE api_snapshots SET body = body - 'financials'"))
+    assert api.get("/api/companies/EXMP").status_code == 503
+
+    result = check(engine, engine)  # the seed's verification step, against itself
+    assert result.mismatched == [] and result.target_bytes > 0

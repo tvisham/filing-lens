@@ -302,3 +302,20 @@ class PriceRow(Base):
     volume: Mapped[int] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String(120))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# -- Demo: precomputed API responses -------------------------------------------------------
+
+
+class ApiSnapshot(Base):
+    """A stored API response, served by the read-only demo instead of calling SEC.
+
+    `path` is the API path it answers (e.g. `/api/companies/AAPL`); `body` was produced by the
+    same endpoint code (`filinglens demo snapshot`), so the demo shows exactly what the live
+    API would have shown at `created_at`."""
+
+    __tablename__ = "api_snapshots"
+
+    path: Mapped[str] = mapped_column(String(200), primary_key=True)
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

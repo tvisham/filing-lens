@@ -50,7 +50,12 @@ def local_url(database: str = DEFAULT_DB, pgdata: Path = PGDATA) -> str:
 
 
 def resolve(url: str) -> str:
-    """`local` / `local:<db>` -> the embedded server's URL; anything else unchanged."""
+    """`local` / `local:<db>` -> the embedded server's URL. Plain `postgresql://` /
+    `postgres://` URLs (as Neon's dashboard shows them) get the psycopg 3 driver, which is the
+    one installed; SQLAlchemy would otherwise pick psycopg2. Anything else is unchanged."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
     if not is_local(url):
         return url
     _, _, database = url.partition(":")

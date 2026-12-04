@@ -1,10 +1,12 @@
 # FilingLens API / MCP server image. One image, two entry points:
 #   docker run ... filinglens            -> FastAPI on :8000 (default)
 #   docker run ... filinglens mcp        -> MCP server, Streamable HTTP on :8765
-# Embeddings (torch) are included so semantic search works; build with
-#   --build-arg EXTRAS=""  for a smaller image without them.
+# No torch by default: the API never loads the embedding model (measured: ~160 MB steady,
+# 242 MB peak without it; 610 MB with it, over a 512 MB free instance). The MCP server's
+# semantic search (`search_risk_factors`) needs it; for that image build with
+#   --build-arg EXTRAS="--extra embeddings"
 FROM python:3.12-slim AS build
-ARG EXTRAS="--extra embeddings"
+ARG EXTRAS=""
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 WORKDIR /app
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1

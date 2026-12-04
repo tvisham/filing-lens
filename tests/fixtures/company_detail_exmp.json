@@ -1,0 +1,399 @@
+{
+ "company": {
+  "ticker": "EXMP",
+  "cik": "0000000001",
+  "name": "Example Corp",
+  "in_universe": true,
+  "sector": "tech",
+  "sic": "1234",
+  "sic_description": null,
+  "fiscal_year_end": "1231",
+  "exchanges": [],
+  "former_names": [],
+  "predecessor_ciks": []
+ },
+ "filings": {
+  "ticker": "EXMP",
+  "cik": "0000000001",
+  "name": "Example Corp",
+  "fiscal_year_end": "1231",
+  "window_start": "2023-11-24",
+  "window_end": "2026-11-24",
+  "counts": [
+   {
+    "form": "10-K",
+    "count": 2,
+    "amendments": 0,
+    "latest_filing_date": "2026-02-20",
+    "median_days_after_period_end": 51.0
+   },
+   {
+    "form": "10-Q",
+    "count": 0,
+    "amendments": 0,
+    "latest_filing_date": null,
+    "median_days_after_period_end": null
+   },
+   {
+    "form": "8-K",
+    "count": 0,
+    "amendments": 0,
+    "latest_filing_date": null,
+    "median_days_after_period_end": null
+   },
+   {
+    "form": "DEF 14A",
+    "count": 0,
+    "amendments": 0,
+    "latest_filing_date": null,
+    "median_days_after_period_end": null
+   }
+  ],
+  "fiscal_years": [
+   {
+    "previous_annual_period_end": "2024-12-31",
+    "annual_period_end": "2025-12-31",
+    "ten_q_count": 0,
+    "expected": 3,
+    "complete": false,
+    "in_progress": false
+   },
+   {
+    "previous_annual_period_end": "2025-12-31",
+    "annual_period_end": null,
+    "ten_q_count": 0,
+    "expected": 3,
+    "complete": false,
+    "in_progress": true
+   }
+  ],
+  "filings": [
+   {
+    "accession": "0000000001-26-000005",
+    "form": "10-K",
+    "filing_date": "2026-02-20",
+    "report_date": "2025-12-31",
+    "items": [],
+    "description": "10-K",
+    "url": "https://www.sec.gov/Archives/edgar/data/1/000000000126000005/k26.htm"
+   },
+   {
+    "accession": "0000000001-25-000005",
+    "form": "10-K",
+    "filing_date": "2025-02-20",
+    "report_date": "2024-12-31",
+    "items": [],
+    "description": "10-K",
+    "url": "https://www.sec.gov/Archives/edgar/data/1/000000000125000005/k25.htm"
+   }
+  ],
+  "total_matching": 2,
+  "warnings": []
+ },
+ "financials": {
+  "ticker": "EXMP",
+  "cik": "0000000001",
+  "name": "Example Corp",
+  "revenue": {
+   "metric": "revenue",
+   "concept": "Revenues",
+   "quarters": [
+    {
+     "fiscal_year": 2025,
+     "fiscal_quarter": 1,
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "value_usd": "100",
+     "concept": "Revenues",
+     "accession": "q1",
+     "form": "10-Q",
+     "derived": false,
+     "derivation": null,
+     "source_accessions": [
+      "q1"
+     ]
+    },
+    {
+     "fiscal_year": 2025,
+     "fiscal_quarter": 2,
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "value_usd": "110",
+     "concept": "Revenues",
+     "accession": "q2",
+     "form": "10-Q",
+     "derived": false,
+     "derivation": null,
+     "source_accessions": [
+      "q2"
+     ]
+    },
+    {
+     "fiscal_year": 2025,
+     "fiscal_quarter": 3,
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "value_usd": "120",
+     "concept": "Revenues",
+     "accession": "q3",
+     "form": "10-Q",
+     "derived": false,
+     "derivation": null,
+     "source_accessions": [
+      "q3"
+     ]
+    },
+    {
+     "fiscal_year": 2025,
+     "fiscal_quarter": 4,
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "value_usd": "130",
+     "concept": "Revenues",
+     "accession": "k",
+     "form": "10-K",
+     "derived": true,
+     "derivation": "FY - 9M YTD",
+     "source_accessions": [
+      "k",
+      "q3"
+     ]
+    }
+   ],
+   "warnings": []
+  },
+  "net_income": {
+   "metric": "net_income",
+   "concept": null,
+   "quarters": [],
+   "warnings": [
+    "no quarterly USD data for any of: NetIncomeLoss, ProfitLoss, NetIncomeLossAvailableToCommonStockholdersBasic"
+   ]
+  },
+  "source": "SEC XBRL companyfacts (computed deterministically, not by an LLM)"
+ },
+ "risks": {
+  "ticker": "EXMP",
+  "status": "available",
+  "message": "8 risk factors from the FY2025 10-K; 8 classified.",
+  "fiscal_year": 2025,
+  "accession": "0000000001-26-000005",
+  "source_url": "https://www.sec.gov/Archives/edgar/data/1/000000000126000005/k26.htm",
+  "extraction_confidence": 1.0,
+  "needs_review": false,
+  "factors": [
+   {
+    "factor_id": 1,
+    "heading": "The Company may be harmed by changes in economy conditions.",
+    "section_heading": "Macroeconomic and Industry Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     1
+    ],
+    "chunk_ids": [
+     1
+    ]
+   },
+   {
+    "factor_id": 2,
+    "heading": "The Company may be harmed by changes in competition conditions.",
+    "section_heading": "Macroeconomic and Industry Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     2
+    ],
+    "chunk_ids": [
+     2
+    ]
+   },
+   {
+    "factor_id": 3,
+    "heading": "The Company may be harmed by changes in suppliers conditions.",
+    "section_heading": "Macroeconomic and Industry Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     3
+    ],
+    "chunk_ids": [
+     3
+    ]
+   },
+   {
+    "factor_id": 4,
+    "heading": "The Company may be harmed by changes in cyber conditions.",
+    "section_heading": "Business Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     4
+    ],
+    "chunk_ids": [
+     4
+    ]
+   },
+   {
+    "factor_id": 5,
+    "heading": "The Company may be harmed by changes in regulation conditions.",
+    "section_heading": "Business Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     5
+    ],
+    "chunk_ids": [
+     5
+    ]
+   },
+   {
+    "factor_id": 6,
+    "heading": "The Company may be harmed by changes in litigation conditions.",
+    "section_heading": "Business Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     6
+    ],
+    "chunk_ids": [
+     6
+    ]
+   },
+   {
+    "factor_id": 7,
+    "heading": "The Company may be harmed by changes in talent conditions.",
+    "section_heading": "Business Risks",
+    "status": "classified",
+    "categories": [
+     "macro"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     7
+    ],
+    "chunk_ids": [
+     7
+    ]
+   },
+   {
+    "factor_id": 8,
+    "heading": "Artificial intelligence features may harm our reputation.",
+    "section_heading": "Business Risks",
+    "status": "classified",
+    "categories": [
+     "ai_technology"
+    ],
+    "severity": 4,
+    "summary": "A risk the filing describes.",
+    "cited_chunk_ids": [
+     8
+    ],
+    "chunk_ids": [
+     8
+    ]
+   }
+  ]
+ },
+ "changes": {
+  "ticker": "EXMP",
+  "status": "available",
+  "message": "Risk factors compared between FY2024 and FY2025 10-Ks.",
+  "from_year": 2024,
+  "to_year": 2025,
+  "counts": {
+   "new": 1,
+   "changed": 1,
+   "unchanged": 6
+  },
+  "changes": [
+   {
+    "status": "new",
+    "prior": null,
+    "latest": {
+     "factor_id": 8,
+     "heading": "Artificial intelligence features may harm our reputation.",
+     "categories": [
+      "ai_technology"
+     ],
+     "severity": 4,
+     "summary": "A risk the filing describes.",
+     "cited_chunk_ids": [
+      8
+     ]
+    },
+    "match_score": null,
+    "text_similarity": null
+   },
+   {
+    "status": "changed",
+    "prior": {
+     "factor_id": 15,
+     "heading": "The Company may be harmed by changes in talent conditions.",
+     "categories": [
+      "macro"
+     ],
+     "severity": 4,
+     "summary": "A risk the filing describes.",
+     "cited_chunk_ids": [
+      15
+     ]
+    },
+    "latest": {
+     "factor_id": 7,
+     "heading": "The Company may be harmed by changes in talent conditions.",
+     "categories": [
+      "macro"
+     ],
+     "severity": 4,
+     "summary": "A risk the filing describes.",
+     "cited_chunk_ids": [
+      7
+     ]
+    },
+    "match_score": 0.9676,
+    "text_similarity": 0.8926
+   }
+  ]
+ },
+ "prices": {
+  "ticker": "EXMP",
+  "status": "not_available",
+  "message": "price data is not configured on this server",
+  "source": null,
+  "last_trading_day": null,
+  "last_close_usd": null,
+  "closes": [],
+  "shares_outstanding": null,
+  "shares_as_of": null,
+  "shares_source": null,
+  "market_cap_usd": null,
+  "note": "End-of-day market data for context only. FilingLens does not give valuations, ratings, recommendations or price targets."
+ },
+ "as_of": null
+}
