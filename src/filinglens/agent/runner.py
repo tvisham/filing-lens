@@ -36,6 +36,7 @@ from pydantic import BaseModel, ValidationError
 
 from filinglens.agent.records import AgentRunResult
 from filinglens.agent.scenarios import RISK_PROFILE, SCENARIOS, SYSTEM_PROMPT, Scenario
+from filinglens.demo import ensure_paid_calls_allowed
 from filinglens.mcp_server.server import SERVER_NAME, TOOL_NAMES
 from filinglens.settings import Settings
 
@@ -195,6 +196,7 @@ async def run_scenario(
     A schema-invalid output gets `max_repairs` retries in the same session (the agent sees
     the validation errors); citations are then checked against this run's tool results.
     """
+    ensure_paid_calls_allowed(f"agent scenario {name!r}")
     scenario: Scenario = SCENARIOS[name]
     if scenario.input_key == "question":
         value = value.strip()

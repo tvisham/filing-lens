@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ErrorBanner } from "@/components/Status";
 import { api, type ReviewItemDetail, type ReviewItemOut } from "@/lib/api";
+import { DEMO_MODE } from "@/lib/demo";
 
 type Issue = { check: string; severity: string; message: string; path?: string };
 
@@ -81,12 +82,16 @@ export default function ReviewPage() {
 
   const issues = ((selected?.guardrails?.issues as Issue[] | undefined) ?? []).filter(Boolean);
   const pending = selected?.status === "pending";
-  const canDecide = pending && reviewer.trim() !== "" && reason.trim() !== "" && !busy;
+  const canEdit = pending && !DEMO_MODE; // the demo API refuses decisions anyway (403)
+  const canDecide = canEdit && reviewer.trim() !== "" && reason.trim() !== "" && !busy;
 
   return (
     <>
       <h1>Review queue</h1>
-      <p className="muted">Agent runs the guardrails flagged. Every decision is recorded in the audit log.</p>
+      <p className="muted">
+        Agent runs the guardrails flagged. Every decision is recorded in the audit log.
+        {DEMO_MODE ? " In this demo the queue is read-only." : ""}
+      </p>
       {error ? <ErrorBanner error={error} /> : null}
       <div className="row" style={{ marginBottom: 12 }}>
         <label htmlFor="status" style={{ margin: 0 }}>
@@ -159,9 +164,12 @@ export default function ReviewPage() {
                 Decided by {selected.reviewer}: {selected.decision_reason}
               </p>
             )}
-            <label htmlFor="output">Output {pending ? "(edit, then choose Save edit)" : ""}</label>
-            <textarea id="output" value={edited} onChange={(e) => setEdited(e.target.value)} readOnly={!pending} />
-            {pending && (
+            <label htmlFor="output">Output {canEdit ? "(edit, then choose Save edit)" : ""}</label>
+            <textarea id="output" value={edited} onChange={(e) => setEdited(e.target.value)} readOnly={!canEdit} />
+            {pending && DEMO_MODE && (
+              <p className="small muted">Decisions are turned off in the read-only demo.</p>
+            )}
+            {canEdit && (
               <>
                 <label htmlFor="reviewer">Reviewer</label>
                 <input id="reviewer" value={reviewer} onChange={(e) => setReviewer(e.target.value)} />

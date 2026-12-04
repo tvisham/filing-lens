@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import click
 
 from filinglens.config import load_universe
+from filinglens.demo import DemoModeError, ensure_paid_calls_allowed
 from filinglens.edgar.cache import DiskCache
 from filinglens.edgar.client import SecClient, SecError
 from filinglens.edgar.tickers import UnknownTickerError
@@ -220,7 +221,7 @@ def guarded_agent_run(
         run = anyio.run(
             functools.partial(run_scenario, scenario, value, settings=get_settings(), project_root=Path.cwd())
         )
-    except ValueError as exc:
+    except (ValueError, DemoModeError) as exc:
         raise click.ClickException(str(exc)) from exc
     with _client() as client:
         verdict = guard(run, known_figures(client, load_ticker_index(client), tickers_in(run)))
@@ -585,6 +586,11 @@ def _classifier(settings: Settings) -> Classifier:
     import anthropic
 
     from filinglens.risk.classify import Classifier
+
+    try:
+        ensure_paid_calls_allowed("Claude risk classification")  # before any client is built
+    except DemoModeError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     client = (
         anthropic.Anthropic(api_key=settings.anthropic_api_key)

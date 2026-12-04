@@ -81,6 +81,10 @@ h3 { font-size: 0.95rem; margin: 0 0 8px; }
 .topbar nav a { text-decoration: none; color: var(--text-secondary); }
 .topbar nav a:hover { color: var(--text-primary); }
 .topbar .spacer { flex: 1; }
+.demo-banner {
+  margin: 0; padding: 6px 16px; text-align: center; font-size: 0.85rem;
+  background: var(--chip); color: var(--text-primary); border-bottom: 1px solid var(--border);
+}
 
 .card {
   background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius);

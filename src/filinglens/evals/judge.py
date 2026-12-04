@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from filinglens.demo import ensure_paid_calls_allowed
 from filinglens.risk.classify import FALLBACK_BETA, token_cost
 
 FAITHFULNESS_SYSTEM = """\
@@ -83,6 +84,7 @@ def _esc(s: str) -> str:
 
 class Judge:
     def __init__(self, client: Any, *, model: str, effort: str = "medium", batch_size: int = 10) -> None:
+        ensure_paid_calls_allowed("the LLM judge")
         self._client = client
         self.model = model
         self.effort = effort

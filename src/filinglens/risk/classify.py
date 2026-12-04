@@ -24,6 +24,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from filinglens.demo import ensure_paid_calls_allowed
+
 
 class Category(StrEnum):
     MACRO = "macro"
@@ -245,6 +247,7 @@ class Classifier:
         max_words_per_request: int = 6000,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        ensure_paid_calls_allowed("Claude risk classification")
         self._client = client
         self.model = model
         self.effort = effort

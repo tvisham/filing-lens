@@ -12,6 +12,7 @@ from typing import Any
 import click
 
 from filinglens.config import load_universe
+from filinglens.demo import DemoModeError, ensure_paid_calls_allowed
 from filinglens.evals import golden
 from filinglens.evals.results import EvalReport, load_thresholds
 
@@ -65,6 +66,11 @@ def eval_run(suite: str, no_db: bool, report_dir: Path, yes: bool, all_companies
     from filinglens.pipeline import load_ticker_index
     from filinglens.settings import get_settings
 
+    if suite == "full":
+        try:  # fail before any setup; Classifier, Judge and run_scenario check again
+            ensure_paid_calls_allowed("the full eval suite")
+        except DemoModeError as exc:
+            raise click.ClickException(str(exc)) from exc
     settings = get_settings()
     database_url = _database_url(no_db)
     universe = load_universe(COMPANIES)

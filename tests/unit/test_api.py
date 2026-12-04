@@ -82,7 +82,12 @@ def classifier() -> Classifier:
 
 
 def test_health_and_companies(client: TestClient) -> None:
-    assert client.get("/api/health").json() == {"ok": True, "database": False, "risk_store": True}
+    assert client.get("/api/health").json() == {
+        "ok": True,
+        "demo": False,
+        "database": False,
+        "risk_store": True,
+    }
     assert client.get("/api/companies").json() == [{"ticker": "EXMP", "sector": "tech"}]
 
 

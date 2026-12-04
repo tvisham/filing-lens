@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     api_token: str | None = None
     api_cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Public read-only demo: no paid calls, no writes, rate-limited (see filinglens.demo).
+    demo_mode: bool = False
+    # Requests per minute per client IP. Unset: no limit, except 120 in demo mode.
+    rate_limit_per_minute: int | None = Field(None, ge=1)
+
     # Stock prices (free key from https://www.alphavantage.co/support/#api-key).
     alphavantage_api_key: str | None = None
 

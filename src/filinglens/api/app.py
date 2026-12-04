@@ -6,6 +6,8 @@ JSON reports in `evals/reports/` when there is none. The review queue needs the 
 
 Everything is read-only except `POST /api/review/{id}/decision`, which requires the
 `X-API-Token` header when `API_TOKEN` is set (always set it outside local development).
+With `DEMO_MODE=true` (the public demo) that endpoint returns 403 too, CORS allows GET only,
+and each client IP is rate-limited. The API has no endpoint that calls an LLM.
 
 Run: uv run uvicorn filinglens.api.app:app --reload
 """
@@ -14,16 +16,18 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 
+from filinglens.api.ratelimit import RateLimiter
 from filinglens.mcp_server import tools
 from filinglens.mcp_server.schemas import (
     ChunkOut,
@@ -36,6 +40,7 @@ from filinglens.mcp_server.schemas import (
 )
 
 REPORTS = Path("evals/reports")
+DEMO_RATE_LIMIT_PER_MINUTE = 120  # per client IP; generous because Vercel's server shares IPs
 TICKER = r"^[A-Za-z][A-Za-z0-9.\-]{0,9}$"
 
 
@@ -157,13 +162,45 @@ def _http(exc: tools.ToolInputError) -> HTTPException:
     return HTTPException(status_code=404 if "unknown" in str(exc) else 400, detail=str(exc))
 
 
-def create_app(backend: Backend, cors_origins: list[str] | None = None) -> FastAPI:
+def create_app(
+    backend: Backend,
+    cors_origins: list[str] | None = None,
+    *,
+    demo_mode: bool = False,
+    rate_limit_per_minute: int | None = None,
+) -> FastAPI:
+    """`demo_mode`: the public read-only demo (no writes, GET-only CORS, rate limit 120/min
+    per client IP unless `rate_limit_per_minute` says otherwise)."""
     app = FastAPI(title="FilingLens API", version="0.1.0")
     app.state.backend = backend
+    app.state.demo_mode = demo_mode
+
+    per_minute = rate_limit_per_minute or (DEMO_RATE_LIMIT_PER_MINUTE if demo_mode else None)
+    if per_minute:
+        limiter = RateLimiter(per_minute)
+
+        # Registered before CORS, so CORS is the outer layer and a 429 still carries CORS
+        # headers (otherwise the browser reports an opaque CORS error instead).
+        @app.middleware("http")
+        async def rate_limit(
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            if request.method == "OPTIONS":  # CORS preflight
+                return await call_next(request)
+            # Behind a proxy (Render), uvicorn's --proxy-headers puts the visitor's IP here.
+            retry_after = limiter.check(request.client.host if request.client else "unknown")
+            if retry_after is not None:
+                return JSONResponse(
+                    {"detail": "rate limit exceeded, try again shortly"},
+                    status_code=429,
+                    headers={"Retry-After": str(retry_after)},
+                )
+            return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins or ["http://localhost:3000"],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET"] if demo_mode else ["GET", "POST"],
         allow_headers=["Content-Type", "X-API-Token"],
     )
 
@@ -174,7 +211,12 @@ def create_app(backend: Backend, cors_origins: list[str] | None = None) -> FastA
 
     @app.get("/api/health")
     def health(b: BackendDep) -> dict[str, Any]:
-        return {"ok": True, "database": b.engine is not None, "risk_store": b.ctx.store is not None}
+        return {
+            "ok": True,
+            "demo": demo_mode,
+            "database": b.engine is not None,
+            "risk_store": b.ctx.store is not None,
+        }
 
     @app.get("/api/companies")
     def companies(b: BackendDep) -> list[CompanyListItem]:
@@ -395,7 +437,14 @@ def create_app(backend: Backend, cors_origins: list[str] | None = None) -> FastA
         if b.api_token and not (x_api_token and secrets.compare_digest(x_api_token, b.api_token)):
             raise HTTPException(status_code=401, detail="a valid X-API-Token header is required")
 
-    @app.post("/api/review/{review_id}/decision", dependencies=[Depends(require_token)])
+    def read_only_in_demo() -> None:
+        if demo_mode:  # checked before the token: no token unlocks writes in the demo
+            raise HTTPException(status_code=403, detail="the public demo is read-only")
+
+    @app.post(
+        "/api/review/{review_id}/decision",
+        dependencies=[Depends(read_only_in_demo), Depends(require_token)],
+    )
     def review_decide(review_id: int, decision: Decision, b: BackendDep) -> ReviewItemDetail:
         from filinglens.db import repository as repo
         from filinglens.db.session import session_scope
@@ -429,7 +478,10 @@ def default_app() -> FastAPI:
 
         engine = make_engine(settings.database_url)
     return create_app(
-        Backend(default_context, engine, api_token=settings.api_token), settings.api_cors_origins
+        Backend(default_context, engine, api_token=settings.api_token),
+        settings.api_cors_origins,
+        demo_mode=settings.demo_mode,
+        rate_limit_per_minute=settings.rate_limit_per_minute,
     )
 
 
